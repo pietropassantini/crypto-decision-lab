@@ -1,0 +1,770 @@
+{
+  "schema_version": 1,
+  "dataset_id": "ETHUSDT-1h-raw-v1",
+  "source_manifest": "C:\\Users\\ACER2023\\Desktop\\progetti-python\\crypto-decision-lab\\data\\manifests\\ETHUSDT_1h_1609459200000_1792771200000.json",
+  "source_manifest_sha256": "e70242462af381ea24a3f326b0b2ceca2cfcf3576f22b64a30e0c90604e971dc",
+  "chunk_chain_sha256": "42cde4f93479e0d6d76b81970abb450dc3002631101ecd462be0252951817bba",
+  "symbol": "ETHUSDT",
+  "interval": "1h",
+  "start_utc": "2021-01-01T00:00:00Z",
+  "end_exclusive_utc": "2026-10-23T16:00:00Z",
+  "expected_rows": 50920,
+  "observed_rows": 50906,
+  "missing_count": 14,
+  "irregular_close_count": 5,
+  "chunks": [
+    {
+      "file": "chunks/ETHUSDT/1h/20210101T0000_20210201T0000.parquet",
+      "sha256": "1a43b57729e9b66c202311691ccee2454b3d7ce964ebe7373ec959eb217321e1",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1609459200000,
+      "end_ms": 1612137600000
+    },
+    {
+      "file": "quarantine/ETHUSDT/1h/20210201T0000_20210301T0000.parquet",
+      "sha256": "0b6887ebad0483fecce2d3b68fd6d706d925f095cdf9e9884bf8c01217d1b7c6",
+      "status": "REQUIRES_REVIEW",
+      "rows": 671,
+      "expected_rows": 672,
+      "start_ms": 1612137600000,
+      "end_ms": 1614556800000
+    },
+    {
+      "file": "quarantine/ETHUSDT/1h/20210301T0000_20210401T0000.parquet",
+      "sha256": "f3c0829c78f33d9758740efef912d56b07e002e2f9d70cccafc16387d92276a4",
+      "status": "REQUIRES_REVIEW",
+      "rows": 743,
+      "expected_rows": 744,
+      "start_ms": 1614556800000,
+      "end_ms": 1617235200000
+    },
+    {
+      "file": "quarantine/ETHUSDT/1h/20210401T0000_20210501T0000.parquet",
+      "sha256": "5b2ed157efa76166a2434cbd435c1addd8ba83a36712dac480aee23edd02d447",
+      "status": "REQUIRES_REVIEW",
+      "rows": 715,
+      "expected_rows": 720,
+      "start_ms": 1617235200000,
+      "end_ms": 1619827200000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20210501T0000_20210601T0000.parquet",
+      "sha256": "cea4ad41d6faa77452b56fb7312d06492ac0d529b32e7ed1627bbad02282d0c0",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1619827200000,
+      "end_ms": 1622505600000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20210601T0000_20210701T0000.parquet",
+      "sha256": "2ed0f3d8317837c26912862224c426d02e347e219a57408e83b130905d31dc5a",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1622505600000,
+      "end_ms": 1625097600000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20210701T0000_20210801T0000.parquet",
+      "sha256": "85e5762ac9317bccb29550b2d05e9b0a3caaebeb202be47bd060e4ee836b3c0f",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1625097600000,
+      "end_ms": 1627776000000
+    },
+    {
+      "file": "quarantine/ETHUSDT/1h/20210801T0000_20210901T0000.parquet",
+      "sha256": "849ca5d436388f492882e05dfbe87eaea369c56118bd2fff2a9308001e6f0d29",
+      "status": "REQUIRES_REVIEW",
+      "rows": 740,
+      "expected_rows": 744,
+      "start_ms": 1627776000000,
+      "end_ms": 1630454400000
+    },
+    {
+      "file": "quarantine/ETHUSDT/1h/20210901T0000_20211001T0000.parquet",
+      "sha256": "e7a94819eeda6d77400b50f39e151d69cf92b1a6e3e5f8164853a8c31909e3b8",
+      "status": "REQUIRES_REVIEW",
+      "rows": 718,
+      "expected_rows": 720,
+      "start_ms": 1630454400000,
+      "end_ms": 1633046400000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20211001T0000_20211101T0000.parquet",
+      "sha256": "8289c6059580bc0662dd45979b8bdf5722d6fe49c6b7d324fa66a4f8c3faaece",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1633046400000,
+      "end_ms": 1635724800000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20211101T0000_20211201T0000.parquet",
+      "sha256": "0b26cd89b6d01cd50274455b762553e208c9d17f3c22b1d4ff17d16e4f4f954a",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1635724800000,
+      "end_ms": 1638316800000
+    },
+    {
+      "file": "quarantine/ETHUSDT/1h/20211201T0000_20220101T0000.parquet",
+      "sha256": "f0acd44f8e310604c67168491574d2e03f4e72ec61dfb6a38572ddf039578464",
+      "status": "REQUIRES_REVIEW",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1638316800000,
+      "end_ms": 1640995200000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20220101T0000_20220201T0000.parquet",
+      "sha256": "1031e445b82a53d1f9a711fd4bc32ba32b5ba01566453f6ea00b1a02ee1ca988",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1640995200000,
+      "end_ms": 1643673600000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20220201T0000_20220301T0000.parquet",
+      "sha256": "1b7611ad412718d67dafc472b440de8bd222dda1f510bfe22b647669f76e4e35",
+      "status": "VALID",
+      "rows": 672,
+      "expected_rows": 672,
+      "start_ms": 1643673600000,
+      "end_ms": 1646092800000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20220301T0000_20220401T0000.parquet",
+      "sha256": "d13b2179653d6a7effc5520e5c6f3f513caf011034e97a8fc71e85ef24dbcbf1",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1646092800000,
+      "end_ms": 1648771200000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20220401T0000_20220501T0000.parquet",
+      "sha256": "2c106c1cfceba7749fd2918a9d2c9d5f59cf1f065f7e52aaa0949163607ac960",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1648771200000,
+      "end_ms": 1651363200000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20220501T0000_20220601T0000.parquet",
+      "sha256": "80370cee5bdf0c4e12a03bd63f9e5fb760299b132fc07d45d07b99c5384a06db",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1651363200000,
+      "end_ms": 1654041600000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20220601T0000_20220701T0000.parquet",
+      "sha256": "928f0076d9434db2365ecf91ae382ad5bbea6efb826b4490caa3bfae51bdeffb",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1654041600000,
+      "end_ms": 1656633600000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20220701T0000_20220801T0000.parquet",
+      "sha256": "ccd2d61dc7a0117c2b88cc0ee9a0ba273a1fd224e1802be0ae5bb32233d4efef",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1656633600000,
+      "end_ms": 1659312000000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20220801T0000_20220901T0000.parquet",
+      "sha256": "ea12f79cba544d0b16bac282bdcd8cf66f04eb56aff75d95dc9313892b3973f6",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1659312000000,
+      "end_ms": 1661990400000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20220901T0000_20221001T0000.parquet",
+      "sha256": "2cc56ac8d4d192ba491b6f6409038eaacd7c0928d875ff21458c6a3e0479e42d",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1661990400000,
+      "end_ms": 1664582400000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20221001T0000_20221101T0000.parquet",
+      "sha256": "0245df42017dd302e277c2b77e26387e7b49ceceb4daf5ece3e6041e99218f47",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1664582400000,
+      "end_ms": 1667260800000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20221101T0000_20221201T0000.parquet",
+      "sha256": "39f7bb190a07731043f477950c4a072a5e367acd57d730556a11024258fa3530",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1667260800000,
+      "end_ms": 1669852800000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20221201T0000_20230101T0000.parquet",
+      "sha256": "997896179be420ea04d49cb0034d6b9b0aaaef3ee58ed56a0391427efcaf5952",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1669852800000,
+      "end_ms": 1672531200000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20230101T0000_20230201T0000.parquet",
+      "sha256": "8e3eeb124772863ecd4aaa574278e77aa399476992da68aa697868b9ffe9c07d",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1672531200000,
+      "end_ms": 1675209600000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20230201T0000_20230301T0000.parquet",
+      "sha256": "925d45ff033200f6ea4c2fb0f5ae2ee97b05e47528b1c41c738ebefc0dae271c",
+      "status": "VALID",
+      "rows": 672,
+      "expected_rows": 672,
+      "start_ms": 1675209600000,
+      "end_ms": 1677628800000
+    },
+    {
+      "file": "quarantine/ETHUSDT/1h/20230301T0000_20230401T0000.parquet",
+      "sha256": "b3b445945968f00567202843e7d458d4d80e39b98e24c7374dcda86449efb8fe",
+      "status": "REQUIRES_REVIEW",
+      "rows": 743,
+      "expected_rows": 744,
+      "start_ms": 1677628800000,
+      "end_ms": 1680307200000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20230401T0000_20230501T0000.parquet",
+      "sha256": "c0bac4a3b13cc2bc8becbea672f0de453a3b73dcbd8dfc4f56f380278ec0e7d2",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1680307200000,
+      "end_ms": 1682899200000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20230501T0000_20230601T0000.parquet",
+      "sha256": "7b19b561e2c37f5228c80460f6d7a811feedc31245c2f32048ad49e038464bd4",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1682899200000,
+      "end_ms": 1685577600000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20230601T0000_20230701T0000.parquet",
+      "sha256": "7a8482419df8d7e2d243d9f4158dfb55c5a79df71ec8ffbf3bb96c6a3751e0a0",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1685577600000,
+      "end_ms": 1688169600000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20230701T0000_20230801T0000.parquet",
+      "sha256": "acef1fe6cf95944bd2e0db114ffe7615f2bac1b9314503470faf1c1b6f1c1062",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1688169600000,
+      "end_ms": 1690848000000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20230801T0000_20230901T0000.parquet",
+      "sha256": "33ccb01098f9c38f14e09869472622a4d80ae12eebf173ac86e43544c00ff6ae",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1690848000000,
+      "end_ms": 1693526400000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20230901T0000_20231001T0000.parquet",
+      "sha256": "460a767ddea0cb296cf2643603cb5d1bff2147e249d25a997514ac00e2b73be8",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1693526400000,
+      "end_ms": 1696118400000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20231001T0000_20231101T0000.parquet",
+      "sha256": "6e510545f397937cc68d5e5d1b96c46a68ccd08bf2b17fea8d34146a284ed4e5",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1696118400000,
+      "end_ms": 1698796800000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20231101T0000_20231201T0000.parquet",
+      "sha256": "c53131d71abd7bd1353e6bdb02881e368cf7aa55ecf0c4ac20bd3de1566bce57",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1698796800000,
+      "end_ms": 1701388800000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20231201T0000_20240101T0000.parquet",
+      "sha256": "27e5551ad8afe436b4a21b674433dfdd7aa639674a03ef27f4d0f0be5000cdd5",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1701388800000,
+      "end_ms": 1704067200000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20240101T0000_20240201T0000.parquet",
+      "sha256": "bec80fca791c0ac3e66afb8f5d3b15005b4b1e0db1d623ba9a99398610f4e072",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1704067200000,
+      "end_ms": 1706745600000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20240201T0000_20240301T0000.parquet",
+      "sha256": "fd6313d233016f1d9dfc2bd3e02f07969a5040009e434d2311f410733b784408",
+      "status": "VALID",
+      "rows": 696,
+      "expected_rows": 696,
+      "start_ms": 1706745600000,
+      "end_ms": 1709251200000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20240301T0000_20240401T0000.parquet",
+      "sha256": "edddc08433189b0b158754733d016887c24cdb94f97f9d2d1da75b61898a50ec",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1709251200000,
+      "end_ms": 1711929600000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20240401T0000_20240501T0000.parquet",
+      "sha256": "0755251806d23ec4137a53cbccdac2c72ba1d8be3f086768404f7f81b0f8d222",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1711929600000,
+      "end_ms": 1714521600000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20240501T0000_20240601T0000.parquet",
+      "sha256": "d4310da5912d22bf11bdc895c9181171b1698dc9cafcc05f6f608ddf9e947d64",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1714521600000,
+      "end_ms": 1717200000000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20240601T0000_20240701T0000.parquet",
+      "sha256": "db495165c703b96d7f2cce70dc08b3cd926848349cf1b117758bdaff056a346f",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1717200000000,
+      "end_ms": 1719792000000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20240701T0000_20240801T0000.parquet",
+      "sha256": "09be2b2c6fdc48e041a8b21e2891a5ca3971a2be745dacc31685ee4680b45a8e",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1719792000000,
+      "end_ms": 1722470400000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20240801T0000_20240901T0000.parquet",
+      "sha256": "cdbf6f182d51c8fda03b549d5ff67081bf94609bab484d5879e9deb92056a4b6",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1722470400000,
+      "end_ms": 1725148800000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20240901T0000_20241001T0000.parquet",
+      "sha256": "baa9d4c5c5014d195b7ba8729653829de54981cfa8a532708b9ff6e9f9f46d7e",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1725148800000,
+      "end_ms": 1727740800000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20241001T0000_20241101T0000.parquet",
+      "sha256": "73603d1d3813f10322f973a74391dd96ef1c21271fc8ec9c346c0f9797e999b5",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1727740800000,
+      "end_ms": 1730419200000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20241101T0000_20241201T0000.parquet",
+      "sha256": "fceeec5cfe65b3ab0b0bfd281ce19a9d59cdf35df413728c6cb46b726cc21455",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1730419200000,
+      "end_ms": 1733011200000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20241201T0000_20250101T0000.parquet",
+      "sha256": "9d5687f33f0b415dd9484aacffc813be9ffaad8f0d771ebd4aa358bef456d35c",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1733011200000,
+      "end_ms": 1735689600000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20250101T0000_20250201T0000.parquet",
+      "sha256": "4a8779ddc4f06606e632314781661bba586835943435d6babcc278f63d72d207",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1735689600000,
+      "end_ms": 1738368000000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20250201T0000_20250301T0000.parquet",
+      "sha256": "63ece8be163a8e2a65e83347cd8523019a0a4a2f558d088a6e748277a17480d4",
+      "status": "VALID",
+      "rows": 672,
+      "expected_rows": 672,
+      "start_ms": 1738368000000,
+      "end_ms": 1740787200000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20250301T0000_20250401T0000.parquet",
+      "sha256": "3b2b60350c1e7e9fb2a57f8af3c7a539cf111027619b5373b897c5019bf1b16b",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1740787200000,
+      "end_ms": 1743465600000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20250401T0000_20250501T0000.parquet",
+      "sha256": "aa08f52ededda4d77dac1acba0e7505dd8a42c7b44b3953f8ae33fa8bcea6262",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1743465600000,
+      "end_ms": 1746057600000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20250501T0000_20250601T0000.parquet",
+      "sha256": "bdfb0c5dc24b6b7807a57a1ab12b09abb86e6e88147526ac24637d83ea5c759f",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1746057600000,
+      "end_ms": 1748736000000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20250601T0000_20250701T0000.parquet",
+      "sha256": "f9c4b589d78e9c7929294cd704fbbd3bc8932ca7dce4d0d72790b988b3bbea56",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1748736000000,
+      "end_ms": 1751328000000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20250701T0000_20250801T0000.parquet",
+      "sha256": "3b7a0595257ea14ac11f0b7929dc12eef974f0de8489e61f17d55c2964c1dc81",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1751328000000,
+      "end_ms": 1754006400000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20250801T0000_20250901T0000.parquet",
+      "sha256": "6e7889d8663df1bbd7c72d0e582a3bfad10bae928e4607813286d3af7e02be89",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1754006400000,
+      "end_ms": 1756684800000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20250901T0000_20251001T0000.parquet",
+      "sha256": "5b1708917891af8a0d6103ef2e540c0935551bf4904fc9b556ce99eca9ce14ab",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1756684800000,
+      "end_ms": 1759276800000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20251001T0000_20251101T0000.parquet",
+      "sha256": "9f88d78c20e1a482c6a650c12c7e88fcc621b96cc9a9bb5287a75ee20f8723a5",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1759276800000,
+      "end_ms": 1761955200000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20251101T0000_20251201T0000.parquet",
+      "sha256": "d7678e91d33adbac17246835b531b492f125ff8ffb5006606ebb33ec56139f21",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1761955200000,
+      "end_ms": 1764547200000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20251201T0000_20260101T0000.parquet",
+      "sha256": "c9673929dd522dd89c012d3d1a6cbaa2c3c2d75c3c9792f6d2cd448c9208a65a",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1764547200000,
+      "end_ms": 1767225600000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20260101T0000_20260201T0000.parquet",
+      "sha256": "04f21bf1626cc0304a16c1eae402df37b744b321b0c086b58b3b5eee251f665d",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1767225600000,
+      "end_ms": 1769904000000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20260201T0000_20260301T0000.parquet",
+      "sha256": "9cbf388ddfb46d0f9c62b5d428e5d2752aed21eec8ed79c089d5b5de82bc3d93",
+      "status": "VALID",
+      "rows": 672,
+      "expected_rows": 672,
+      "start_ms": 1769904000000,
+      "end_ms": 1772323200000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20260301T0000_20260401T0000.parquet",
+      "sha256": "4db7db4cf6295eb9cf436d91cde00729844792184f82cd58036ae75f6f70bf14",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1772323200000,
+      "end_ms": 1775001600000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20260401T0000_20260501T0000.parquet",
+      "sha256": "f9de4719970e74e4edf9d14b5eeb0c68abb41ef7ae21ab77c603467962e8d30a",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1775001600000,
+      "end_ms": 1777593600000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20260501T0000_20260601T0000.parquet",
+      "sha256": "2f05e0ea8e5654aeb337002ca08e7e7aa12bb8277212e2219614a45fcbe6f748",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1777593600000,
+      "end_ms": 1780272000000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20260601T0000_20260701T0000.parquet",
+      "sha256": "e196ec83c10c67b160151e8a15e64e6b4ef2cead67d2325bd4316ae8805bffe0",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1780272000000,
+      "end_ms": 1782864000000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20260701T0000_20260801T0000.parquet",
+      "sha256": "bdb7bf28cdb8d4246b4566cef8a46ab16be511981946ce46331de5652e955b4c",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1782864000000,
+      "end_ms": 1785542400000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20260801T0000_20260901T0000.parquet",
+      "sha256": "9ce1b11f8c10ce2b3a965cb2ab4ab56b49abe250b97763bc0d4a0560a9a112f4",
+      "status": "VALID",
+      "rows": 744,
+      "expected_rows": 744,
+      "start_ms": 1785542400000,
+      "end_ms": 1788220800000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20260901T0000_20261001T0000.parquet",
+      "sha256": "1c033b6624fb54851a47b6b76ee6cfcf04d6f427f48e09fe2c9014e8ecba4986",
+      "status": "VALID",
+      "rows": 720,
+      "expected_rows": 720,
+      "start_ms": 1788220800000,
+      "end_ms": 1790812800000
+    },
+    {
+      "file": "chunks/ETHUSDT/1h/20261001T0000_20261023T1600.parquet",
+      "sha256": "5b578028560495a3250350718d9a9a0c6e70f444db9969ee11b894e18b93b4b0",
+      "status": "VALID",
+      "rows": 544,
+      "expected_rows": 544,
+      "start_ms": 1790812800000,
+      "end_ms": 1792771200000
+    }
+  ],
+  "anomalies": [
+    {
+      "type": "IRREGULAR_CLOSE",
+      "timestamp_utc": "2021-02-11T03:00:00+00:00",
+      "timestamp_ms": 1613012400000,
+      "observed_close_ms": 1613014855829,
+      "chunk": "quarantine/ETHUSDT/1h/20210201T0000_20210301T0000.parquet"
+    },
+    {
+      "type": "MISSING_CANDLE",
+      "timestamp_utc": "2021-02-11T04:00:00+00:00",
+      "timestamp_ms": 1613016000000,
+      "chunk": "quarantine/ETHUSDT/1h/20210201T0000_20210301T0000.parquet"
+    },
+    {
+      "type": "MISSING_CANDLE",
+      "timestamp_utc": "2021-03-06T02:00:00+00:00",
+      "timestamp_ms": 1614996000000,
+      "chunk": "quarantine/ETHUSDT/1h/20210301T0000_20210401T0000.parquet"
+    },
+    {
+      "type": "MISSING_CANDLE",
+      "timestamp_utc": "2021-04-20T02:00:00+00:00",
+      "timestamp_ms": 1618884000000,
+      "chunk": "quarantine/ETHUSDT/1h/20210401T0000_20210501T0000.parquet"
+    },
+    {
+      "type": "MISSING_CANDLE",
+      "timestamp_utc": "2021-04-20T03:00:00+00:00",
+      "timestamp_ms": 1618887600000,
+      "chunk": "quarantine/ETHUSDT/1h/20210401T0000_20210501T0000.parquet"
+    },
+    {
+      "type": "IRREGULAR_CLOSE",
+      "timestamp_utc": "2021-04-25T04:00:00+00:00",
+      "timestamp_ms": 1619323200000,
+      "observed_close_ms": 1619323259271,
+      "chunk": "quarantine/ETHUSDT/1h/20210401T0000_20210501T0000.parquet"
+    },
+    {
+      "type": "MISSING_CANDLE",
+      "timestamp_utc": "2021-04-25T05:00:00+00:00",
+      "timestamp_ms": 1619326800000,
+      "chunk": "quarantine/ETHUSDT/1h/20210401T0000_20210501T0000.parquet"
+    },
+    {
+      "type": "MISSING_CANDLE",
+      "timestamp_utc": "2021-04-25T06:00:00+00:00",
+      "timestamp_ms": 1619330400000,
+      "chunk": "quarantine/ETHUSDT/1h/20210401T0000_20210501T0000.parquet"
+    },
+    {
+      "type": "MISSING_CANDLE",
+      "timestamp_utc": "2021-04-25T07:00:00+00:00",
+      "timestamp_ms": 1619334000000,
+      "chunk": "quarantine/ETHUSDT/1h/20210401T0000_20210501T0000.parquet"
+    },
+    {
+      "type": "IRREGULAR_CLOSE",
+      "timestamp_utc": "2021-08-13T01:00:00+00:00",
+      "timestamp_ms": 1628816400000,
+      "observed_close_ms": 1628819999000,
+      "chunk": "quarantine/ETHUSDT/1h/20210801T0000_20210901T0000.parquet"
+    },
+    {
+      "type": "MISSING_CANDLE",
+      "timestamp_utc": "2021-08-13T02:00:00+00:00",
+      "timestamp_ms": 1628820000000,
+      "chunk": "quarantine/ETHUSDT/1h/20210801T0000_20210901T0000.parquet"
+    },
+    {
+      "type": "MISSING_CANDLE",
+      "timestamp_utc": "2021-08-13T03:00:00+00:00",
+      "timestamp_ms": 1628823600000,
+      "chunk": "quarantine/ETHUSDT/1h/20210801T0000_20210901T0000.parquet"
+    },
+    {
+      "type": "MISSING_CANDLE",
+      "timestamp_utc": "2021-08-13T04:00:00+00:00",
+      "timestamp_ms": 1628827200000,
+      "chunk": "quarantine/ETHUSDT/1h/20210801T0000_20210901T0000.parquet"
+    },
+    {
+      "type": "MISSING_CANDLE",
+      "timestamp_utc": "2021-08-13T05:00:00+00:00",
+      "timestamp_ms": 1628830800000,
+      "chunk": "quarantine/ETHUSDT/1h/20210801T0000_20210901T0000.parquet"
+    },
+    {
+      "type": "MISSING_CANDLE",
+      "timestamp_utc": "2021-09-29T07:00:00+00:00",
+      "timestamp_ms": 1632898800000,
+      "chunk": "quarantine/ETHUSDT/1h/20210901T0000_20211001T0000.parquet"
+    },
+    {
+      "type": "MISSING_CANDLE",
+      "timestamp_utc": "2021-09-29T08:00:00+00:00",
+      "timestamp_ms": 1632902400000,
+      "chunk": "quarantine/ETHUSDT/1h/20210901T0000_20211001T0000.parquet"
+    },
+    {
+      "type": "IRREGULAR_CLOSE",
+      "timestamp_utc": "2021-12-24T04:00:00+00:00",
+      "timestamp_ms": 1640318400000,
+      "observed_close_ms": 1640321996158,
+      "chunk": "quarantine/ETHUSDT/1h/20211201T0000_20220101T0000.parquet"
+    },
+    {
+      "type": "IRREGULAR_CLOSE",
+      "timestamp_utc": "2023-03-24T12:00:00+00:00",
+      "timestamp_ms": 1679659200000,
+      "observed_close_ms": 1679661583061,
+      "chunk": "quarantine/ETHUSDT/1h/20230301T0000_20230401T0000.parquet"
+    },
+    {
+      "type": "MISSING_CANDLE",
+      "timestamp_utc": "2023-03-24T13:00:00+00:00",
+      "timestamp_ms": 1679662800000,
+      "chunk": "quarantine/ETHUSDT/1h/20230301T0000_20230401T0000.parquet"
+    }
+  ],
+  "quality_status": "REQUIRES_REVIEW",
+  "policy": "Raw market data unmodified. No gap filling. Forecast windows crossing bad timestamps excluded."
+}

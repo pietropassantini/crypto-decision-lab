@@ -63,3 +63,11 @@ def test_unknown_missing_hour_is_rejected(tmp_path):
         return normalize_klines([candle(t) for t in range(start_ms, end_ms, HOUR_MS) if t != start_ms + HOUR_MS])
     with pytest.raises(RuntimeError, match='Bad quality'):
         sync('BTCUSDT', '2024-04-01T00:00:00Z', '2024-04-02T00:00:00Z', str(tmp_path), downloader=bad_fetch)
+
+
+def test_manifest_chunk_paths_are_posix_on_every_os(tmp_path):
+    """E06 PRE-ETH: a manifest written on Windows must resolve on Linux (no backslashes)."""
+    result = sync('BTCUSDT', '2024-01-31T00:00:00Z', '2024-02-02T00:00:00Z', str(tmp_path), downloader=mock_fetch)
+    manifest = json.loads(open(result['manifest']).read())
+    files = [entry['file'] for entry in manifest['chunks']]
+    assert files and all(chr(92) not in f and f.startswith('chunks/BTCUSDT/1h/') for f in files)

@@ -116,7 +116,7 @@ def sync(symbol: str, start: str, end: str, output_dir: str = 'data', *, downloa
                 elif not (qpath.exists() and qmeta.exists()
                           and json.loads(qmeta.read_text()).get('sha256') == digest(qpath)):
                     raise RuntimeError(f'Quarantine snapshot corrupted: {qpath}')
-                record = {'file': str(qpath.relative_to(root)), 'status': 'REQUIRES_REVIEW',
+                record = {'file': qpath.relative_to(root).as_posix(), 'status': 'REQUIRES_REVIEW',
                           'rows': len(frame), 'expected_rows': (e-s)//HOUR_MS,
                           'start_ms': s, 'end_ms': e, 'details': details,
                           'sha256': digest(qpath)}
@@ -141,7 +141,7 @@ def sync(symbol: str, start: str, end: str, output_dir: str = 'data', *, downloa
             finally:
                 tmp.unlink(missing_ok=True)
             fetched += 1
-        entries.append({'file': str(target.relative_to(root)), 'sha256': digest(target),
+        entries.append({'file': target.relative_to(root).as_posix(), 'sha256': digest(target),
                         'rows': quality['rows'], 'expected_rows': (e-s)//HOUR_MS,
                         'status': quality['status'], 'exceptions': quality['exceptions'],
                         'start_ms': s, 'end_ms': e})

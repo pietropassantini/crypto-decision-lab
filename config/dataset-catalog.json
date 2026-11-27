@@ -9,6 +9,13 @@
       "notes": "Frozen audited snapshot (sha256-verified chunks); admissible for Dataset Builder, training and exploratory backtests"
     },
     {
+      "dataset_id": "ETHUSDT-1h-raw-v1",
+      "path": "data/snapshots/ETHUSDT-1h-raw-v1",
+      "kind": "snapshot",
+      "role": "research",
+      "notes": "E06 PRE-ETH (2026-11-27): frozen audited ETHUSDT snapshot, same bounds and pipeline as BTCUSDT-1h-raw-v1 (sync --mode audit + freeze); replication input of E06 only"
+    },
+    {
       "dataset_id": "BTCUSDT-1h-forward-v1",
       "path": "data/forward/BTCUSDT-1h-forward-v1",
       "kind": "snapshot",

@@ -1,0 +1,47 @@
+{
+  "schema_version": "cdl.e06.pre_eth.v1",
+  "created_utc": "2026-11-27",
+  "dataset_id": "ETHUSDT-1h-raw-v1",
+  "pipeline": [
+    "python -m crypto_decision_lab.cli sync --symbol ETHUSDT --start 2021-01-01T00:00:00Z --end 2026-10-23T16:00:00Z --output-dir data --mode audit",
+    "python -m crypto_decision_lab.cli freeze --manifest data/manifests/ETHUSDT_1h_1609459200000_1792771200000.json --output-dir data --snapshot-dir data/snapshots/ETHUSDT-1h-raw-v1 --lookback 168 --horizon 24 --stride 24"
+  ],
+  "source": "Binance spot public klines (/api/v3/klines), downloaded 2026-11-27 from this workstation",
+  "source_manifest_sha256": "e70242462af381ea24a3f326b0b2ceca2cfcf3576f22b64a30e0c90604e971dc",
+  "chunk_chain_sha256": "42cde4f93479e0d6d76b81970abb450dc3002631101ecd462be0252951817bba",
+  "bounds": [
+    "2021-01-01T00:00:00Z",
+    "2026-10-23T16:00:00Z"
+  ],
+  "expected_rows": 50920,
+  "observed_rows": 50906,
+  "missing_count": 14,
+  "irregular_close_count": 5,
+  "quality_status": "REQUIRES_REVIEW",
+  "chunks": 70,
+  "quarantined_chunks": 7,
+  "missing_hours_identical_to_BTCUSDT": true,
+  "anomalies_from_2024": [],
+  "admission": {
+    "catalog_role": "research",
+    "assert_research_admissible": "PASS",
+    "dataset_id": "ETHUSDT-1h-raw-v1",
+    "source_manifest_sha256": "e70242462af381ea24a3f326b0b2ceca2cfcf3576f22b64a30e0c90604e971dc",
+    "anomalies": 19,
+    "missing_hours": 14,
+    "amount_source": "quote_volume (verified chunks)",
+    "amount_chunks_verified": 70
+  },
+  "identity_checks": {
+    "first_close": 734.07,
+    "rows": 50906,
+    "not_identical_to_BTCUSDT": true
+  },
+  "portability_fix": "sync.py now writes manifest chunk paths with as_posix(); the first ETH manifest of the same day had backslashes and was regenerated from the same chunks (no new download), test tests/test_sync.py::test_manifest_chunk_paths_are_posix_on_every_os",
+  "snapshot_files_sha256_lf": {
+    "raw-manifest.json": "74d7432675caf6342d88387ccb6608dcf47ce6fb433d04c6ac3d9a11183192c4",
+    "anomalies.json": "b1da5ed6e2f5118af1fb2c69dc9bd6bb49a7be822e6174ae803ddd4aa245a357",
+    "report.json": "c0706acab65be4841ff37cdf1b3badb6eb35a0ff748b49fc8b8630392b8b4ce4"
+  },
+  "forecast_windows_sha256": "21bbe08da031e54960b32e1764fd76df5b12eaf82ebdaa123c1703229c9defa8"
+}

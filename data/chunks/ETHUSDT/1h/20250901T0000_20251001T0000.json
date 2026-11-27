@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "provider": "binance-spot",
+  "symbol": "ETHUSDT",
+  "interval": "1h",
+  "start_ms": 1756684800000,
+  "end_ms": 1759276800000,
+  "rows": 720,
+  "sha256": "5b1708917891af8a0d6103ef2e540c0935551bf4904fc9b556ce99eca9ce14ab",
+  "collected_utc": "2026-11-27T16:06:14.664334+00:00",
+  "quality": {
+    "ok": true,
+    "rows": 720,
+    "expected_rows": 720,
+    "start_utc": "2025-09-01 00:00:00+00:00",
+    "end_exclusive_utc": "2025-10-01 00:00:00+00:00",
+    "issues": [],
+    "status": "VALID",
+    "exceptions": []
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "start_ms": 1630454400000,
+  "end_ms": 1633046400000,
+  "sha256": "e7a94819eeda6d77400b50f39e151d69cf92b1a6e3e5f8164853a8c31909e3b8",
+  "quality": {
+    "ok": false,
+    "rows": 718,
+    "expected_rows": 720,
+    "start_utc": "2021-09-01 00:00:00+00:00",
+    "end_exclusive_utc": "2021-10-01 00:00:00+00:00",
+    "issues": [
+      "missing hours: 2, first: 2021-09-29 07:00:00+00:00"
+    ],
+    "status": "ERROR",
+    "exceptions": [],
+    "unresolved_issues": [
+      "missing hours: 2, first: 2021-09-29 07:00:00+00:00"
+    ]
+  },
+  "details": {
+    "missing_utc": [
+      "2021-09-29T07:00:00+00:00",
+      "2021-09-29T08:00:00+00:00"
+    ],
+    "incorrect_close": [],
+    "issues": [
+      "missing hours: 2, first: 2021-09-29 07:00:00+00:00"
+    ]
+  }
+}

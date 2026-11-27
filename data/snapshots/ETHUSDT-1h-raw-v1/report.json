@@ -1,0 +1,11 @@
+{
+  "dataset_id": "ETHUSDT-1h-raw-v1",
+  "source_manifest_sha256": "e70242462af381ea24a3f326b0b2ceca2cfcf3576f22b64a30e0c90604e971dc",
+  "lookback_hours": 168,
+  "horizon_hours": 24,
+  "stride_hours": 24,
+  "valid_windows": 2053,
+  "windows_parquet_sha256": "21bbe08da031e54960b32e1764fd76df5b12eaf82ebdaa123c1703229c9defa8",
+  "data_scope": "INDEX ONLY: no OHLCV copying and no interpolation",
+  "created_utc": "2026-11-27T16:10:47.648130+00:00"
+}
