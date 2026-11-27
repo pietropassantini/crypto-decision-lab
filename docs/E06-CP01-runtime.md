@@ -76,7 +76,7 @@ Conseguenze per E06 (da riportare nella specifica CP-E06.3):
 
 ## 4. Benchmark CPU (questa macchina)
 
-`reports/e06/runtime_benchmark-cpu-smoke.json` (sha256 `8019a61e…d8f4`). Windows 11, 8 CPU logiche, 4 thread
+`reports/e06/runtime_benchmark-cpu-smoke.json` (sha256 LF `00e081f7…dc2f`). Windows 11, 8 CPU logiche, 4 thread
 torch, Python 3.14.0, torch 2.15.0+cpu. Profilo `cpu-smoke`, orizzonte 24, 2 ripetizioni, mediana in secondi per
 previsione:
 
@@ -105,7 +105,7 @@ cd ~/e06-bench && HF_HOME=$PWD/var/hf-home HF_HUB_OFFLINE=1 venv/bin/python scri
     --device cuda --profile full --cpu-gpu-check --output reports/runtime_benchmark-sirio-cuda.json
 ```
 
-Risultato: `reports/e06/runtime_benchmark-sirio-cuda.json` (sha256 `8828dfb9…4797`). Tutte le 36 celle `OK`,
+Risultato: `reports/e06/runtime_benchmark-sirio-cuda.json` (sha256 LF `8828dfb9…4797`). Tutte le 36 celle `OK`,
 nessun OOM, tutti i valori finiti, nessun prezzo non positivo.
 
 Secondi per previsione (orizzonte 24, mediana di 3 ripetizioni dopo un warm-up):

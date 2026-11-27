@@ -40,7 +40,7 @@ checkpoints:
       (Sirio) python scripts/e06_kronos_benchmark.py --device cuda --profile full --cpu-gpu-check --output <nuovo file>
     expected: "inferenza corretta di almeno un modello, output OHLCV finito, OOM gestiti, versioni registrate, riproducibilita misurata"
     observed: "regressione upstream 4 passed in locale e su Sirio; test runtime 6 passed + 1 skipped nel core, 7 passed nel venv kronos; benchmark: 12 celle CPU e 36 celle GPU OK, nessun OOM (picco 6,4 GB su 12), tutti finiti; stesso seed = output identico al bit su CPU e GPU; CPU vs GPU greedy <= 7,6e-8 relativo; cutoff del pretraining (giugno 2024) confermato testualmente da arXiv 2508.02739v1"
-    evidence: "docs/E06-CP01-runtime.md; reports/e06/runtime_benchmark-cpu-smoke.json (sha256 8019a61e671fb70737d2dfd098c78eaf43063e1b9caf95cb0064265a6e59d8f4); reports/e06/runtime_benchmark-sirio-cuda.json (sha256 8828dfb9fea94e5cd054cc7e02ba700b08c9cf744ba7502e1e984b65f3454797)"
+    evidence: "docs/E06-CP01-runtime.md; reports/e06/runtime_benchmark-cpu-smoke.json (sha256 00e081f79686ad1dc067af73811db8ce2815db1f1926dbdee5a354ee789adc2f (a-capo LF)); reports/e06/runtime_benchmark-sirio-cuda.json (sha256 8828dfb9fea94e5cd054cc7e02ba700b08c9cf744ba7502e1e984b65f3454797, a-capo LF)"
 decisions:
   - "D1-D3 approvate dal coordinatore il 2026-11-27. Il coordinatore ha poi chiesto all'agente di eseguire direttamente il benchmark su Sirio (credenziali fornite in sessione, non salvate): eseguito in /home/sirio/e06-bench isolato, senza toccare checkout di produzione, timer o pacchetti di sistema."
   - "Previsioni di E06 da produrre tutte su cuda su Sirio (tolleranza 0 su stesso device; percorsi CPU e GPU non confrontabili con il campionamento)."
