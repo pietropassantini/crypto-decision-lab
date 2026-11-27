@@ -1,0 +1,422 @@
+{
+  "schema_version": "cdl.e06.runtime_benchmark.v1",
+  "created_utc": "2026-11-27T12:38:24.455525+00:00",
+  "data": "SYNTHETIC seeded random walk (seed 20261127), synthetic calendar from 2000-01-03; no market data",
+  "profile": "cpu-smoke",
+  "grid": {
+    "models": [
+      "mini",
+      "small",
+      "base"
+    ],
+    "lookbacks": [
+      128,
+      512
+    ],
+    "samples": [
+      1,
+      8
+    ],
+    "pred_len": 24,
+    "repeats": 2
+  },
+  "seed": 123,
+  "sampling": {
+    "T": 1.0,
+    "top_k": 0,
+    "top_p": 0.9
+  },
+  "environment": {
+    "python": "3.14.0",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+    "cpu_count": 8,
+    "torch": "2.15.0+cpu",
+    "torch_threads": 4,
+    "cuda_available": false,
+    "cuda_version": null,
+    "cudnn": null,
+    "gpus": [],
+    "numpy": "2.5.5",
+    "pandas": "2.3.3",
+    "einops": "0.8.1",
+    "huggingface_hub": "0.33.1",
+    "safetensors": "0.6.2"
+  },
+  "gpu_before": null,
+  "models": [
+    {
+      "model": "mini",
+      "device": "cpu",
+      "cells": [
+        {
+          "lookback": 128,
+          "sample_count": 1,
+          "pred_len": 24,
+          "status": "OK",
+          "seconds_per_forecast": {
+            "median": 0.6054393499944126,
+            "min": 0.5577374999993481,
+            "max": 0.6531411999894772
+          },
+          "forecasts_per_second": 1.651693105195803,
+          "paths_per_second": 1.651693105195803,
+          "rss_mb": 321.4296875,
+          "checks": {
+            "finite": true,
+            "rows": 24,
+            "ohlc_geometry_violation_rate": 0.0,
+            "nonpositive_price_rows": 0
+          },
+          "same_seed_max_abs_close_diff": 0.0,
+          "same_seed_max_rel_close_diff": 0.0,
+          "other_seed_max_rel_close_diff": 0.0281905665183691
+        },
+        {
+          "lookback": 128,
+          "sample_count": 8,
+          "pred_len": 24,
+          "status": "OK",
+          "seconds_per_forecast": {
+            "median": 3.6083628499982296,
+            "min": 3.417477599999984,
+            "max": 3.7992480999964755
+          },
+          "forecasts_per_second": 0.2771339916661903,
+          "paths_per_second": 2.2170719333295223,
+          "rss_mb": 353.953125,
+          "checks": {
+            "finite": true,
+            "rows": 24,
+            "ohlc_geometry_violation_rate": 0.0,
+            "nonpositive_price_rows": 0
+          },
+          "same_seed_max_abs_close_diff": 0.0,
+          "same_seed_max_rel_close_diff": 0.0,
+          "other_seed_max_rel_close_diff": 0.007086352847669093
+        },
+        {
+          "lookback": 512,
+          "sample_count": 1,
+          "pred_len": 24,
+          "status": "OK",
+          "seconds_per_forecast": {
+            "median": 1.7744480000037584,
+            "min": 1.763293900003191,
+            "max": 1.7856021000043256
+          },
+          "forecasts_per_second": 0.5635555395243377,
+          "paths_per_second": 0.5635555395243377,
+          "rss_mb": 355.328125,
+          "checks": {
+            "finite": true,
+            "rows": 24,
+            "ohlc_geometry_violation_rate": 0.0,
+            "nonpositive_price_rows": 0
+          },
+          "same_seed_max_abs_close_diff": 0.0,
+          "same_seed_max_rel_close_diff": 0.0,
+          "other_seed_max_rel_close_diff": 0.025843971460570207
+        },
+        {
+          "lookback": 512,
+          "sample_count": 8,
+          "pred_len": 24,
+          "status": "OK",
+          "seconds_per_forecast": {
+            "median": 23.05469785000605,
+            "min": 21.53943530000106,
+            "max": 24.56996040001104
+          },
+          "forecasts_per_second": 0.0433751076030579,
+          "paths_per_second": 0.3470008608244632,
+          "rss_mb": 390.98828125,
+          "checks": {
+            "finite": true,
+            "rows": 24,
+            "ohlc_geometry_violation_rate": 0.0,
+            "nonpositive_price_rows": 0
+          },
+          "same_seed_max_abs_close_diff": 0.0,
+          "same_seed_max_rel_close_diff": 0.0,
+          "other_seed_max_rel_close_diff": 0.007307918668045837
+        }
+      ],
+      "status": "OK",
+      "load_seconds": 0.5390139000082854,
+      "provenance": {
+        "kronos_repo": "https://github.com/shiyu-coder/Kronos",
+        "kronos_commit": "67b630e67f6a18c9e9be918d9b4337c960db1e9a",
+        "kronos_tree": "2a7aada0cadce7cab6071b9bf4fdd55216dcb16e",
+        "model": "NeoQuasar/Kronos-mini",
+        "model_revision": "f4e68697d9d5aed55cef5c96aabc3376bcad9f81",
+        "tokenizer": "NeoQuasar/Kronos-Tokenizer-2k",
+        "tokenizer_revision": "26966d0035065a0cae0ebad7af8ece35bc1fb51c",
+        "weights_sha256": {
+          "NeoQuasar/Kronos-mini": {
+            "config.json": "70daca2cb11e3a979dd6b8ac12ee08e2aace877acf28f5b8dfb4fe5609736201",
+            "model.safetensors": "a7d5f37e2e9fbd9891f7d7d4f72574512dd1f704fee14223e0a8cd0fbf54197c"
+          },
+          "NeoQuasar/Kronos-Tokenizer-2k": {
+            "config.json": "0b30a443affb03e05a876a083857de9164f899feb7b4d261da02c485c9a3e3b6",
+            "model.safetensors": "b97ec46b3b72160509e289183eaf7bdf5f0dac5bb9b49522f6d46638a99a8717"
+          }
+        },
+        "max_context": 2048,
+        "clip": 5.0,
+        "device": "cpu"
+      },
+      "rss_mb_before_load": 259.14453125,
+      "rss_mb_after_load": 303.703125
+    },
+    {
+      "model": "small",
+      "device": "cpu",
+      "cells": [
+        {
+          "lookback": 128,
+          "sample_count": 1,
+          "pred_len": 24,
+          "status": "OK",
+          "seconds_per_forecast": {
+            "median": 4.567812649998814,
+            "min": 4.320448099999339,
+            "max": 4.815177199998288
+          },
+          "forecasts_per_second": 0.21892316446040308,
+          "paths_per_second": 0.21892316446040308,
+          "rss_mb": 427.5234375,
+          "checks": {
+            "finite": true,
+            "rows": 24,
+            "ohlc_geometry_violation_rate": 0.125,
+            "nonpositive_price_rows": 0
+          },
+          "same_seed_max_abs_close_diff": 0.0,
+          "same_seed_max_rel_close_diff": 0.0,
+          "other_seed_max_rel_close_diff": 0.05196458058712071
+        },
+        {
+          "lookback": 128,
+          "sample_count": 8,
+          "pred_len": 24,
+          "status": "OK",
+          "seconds_per_forecast": {
+            "median": 18.603901600006793,
+            "min": 18.44058120000409,
+            "max": 18.767222000009497
+          },
+          "forecasts_per_second": 0.05375216562098108,
+          "paths_per_second": 0.4300173249678486,
+          "rss_mb": 444.75390625,
+          "checks": {
+            "finite": true,
+            "rows": 24,
+            "ohlc_geometry_violation_rate": 0.0,
+            "nonpositive_price_rows": 0
+          },
+          "same_seed_max_abs_close_diff": 0.0,
+          "same_seed_max_rel_close_diff": 0.0,
+          "other_seed_max_rel_close_diff": 0.008946189514354703
+        },
+        {
+          "lookback": 512,
+          "sample_count": 1,
+          "pred_len": 24,
+          "status": "OK",
+          "seconds_per_forecast": {
+            "median": 8.647299149997707,
+            "min": 8.447350399990682,
+            "max": 8.847247900004731
+          },
+          "forecasts_per_second": 0.11564304445281798,
+          "paths_per_second": 0.11564304445281798,
+          "rss_mb": 449.8515625,
+          "checks": {
+            "finite": true,
+            "rows": 24,
+            "ohlc_geometry_violation_rate": 0.04166666666666663,
+            "nonpositive_price_rows": 0
+          },
+          "same_seed_max_abs_close_diff": 0.0,
+          "same_seed_max_rel_close_diff": 0.0,
+          "other_seed_max_rel_close_diff": 0.03094131924765666
+        },
+        {
+          "lookback": 512,
+          "sample_count": 8,
+          "pred_len": 24,
+          "status": "OK",
+          "seconds_per_forecast": {
+            "median": 62.853221250006754,
+            "min": 62.678006100002676,
+            "max": 63.02843640001083
+          },
+          "forecasts_per_second": 0.01591008352654467,
+          "paths_per_second": 0.12728066821235737,
+          "rss_mb": 505.14453125,
+          "checks": {
+            "finite": true,
+            "rows": 24,
+            "ohlc_geometry_violation_rate": 0.0,
+            "nonpositive_price_rows": 0
+          },
+          "same_seed_max_abs_close_diff": 0.0,
+          "same_seed_max_rel_close_diff": 0.0,
+          "other_seed_max_rel_close_diff": 0.020985594289614835
+        }
+      ],
+      "status": "OK",
+      "load_seconds": 1.6634441999922274,
+      "provenance": {
+        "kronos_repo": "https://github.com/shiyu-coder/Kronos",
+        "kronos_commit": "67b630e67f6a18c9e9be918d9b4337c960db1e9a",
+        "kronos_tree": "2a7aada0cadce7cab6071b9bf4fdd55216dcb16e",
+        "model": "NeoQuasar/Kronos-small",
+        "model_revision": "901c26c1332695a2a8f243eb2f37243a37bea320",
+        "tokenizer": "NeoQuasar/Kronos-Tokenizer-base",
+        "tokenizer_revision": "0e0117387f39004a9016484a186a908917e22426",
+        "weights_sha256": {
+          "NeoQuasar/Kronos-small": {
+            "config.json": "5e0f6a605d5f81b5c9b559fe5cf716a1acb041c744e6f41bd05b097b7a685396",
+            "model.safetensors": "b082dfcbd8e8c142a725c8bbb99781802f38fec81210e13479effb32b3c3e020"
+          },
+          "NeoQuasar/Kronos-Tokenizer-base": {
+            "config.json": "2366e7ccfec76cbc19cf3c4c1b9c5d901be336ca1e83f2d2292c9bff381b77a2",
+            "model.safetensors": "59d85f6af76a2c3b8240ea06cb21db4213b4eeca053f246b23e29cf832fc6bee"
+          }
+        },
+        "max_context": 512,
+        "clip": 5.0,
+        "device": "cpu"
+      },
+      "rss_mb_before_load": 390.98828125,
+      "rss_mb_after_load": 436.9921875
+    },
+    {
+      "model": "base",
+      "device": "cpu",
+      "cells": [
+        {
+          "lookback": 128,
+          "sample_count": 1,
+          "pred_len": 24,
+          "status": "OK",
+          "seconds_per_forecast": {
+            "median": 8.221826349996263,
+            "min": 8.205607500000042,
+            "max": 8.238045199992484
+          },
+          "forecasts_per_second": 0.12162747757381843,
+          "paths_per_second": 0.12162747757381843,
+          "rss_mb": 719.86328125,
+          "checks": {
+            "finite": true,
+            "rows": 24,
+            "ohlc_geometry_violation_rate": 0.08333333333333337,
+            "nonpositive_price_rows": 0
+          },
+          "same_seed_max_abs_close_diff": 0.0,
+          "same_seed_max_rel_close_diff": 0.0,
+          "other_seed_max_rel_close_diff": 0.04498320731389722
+        },
+        {
+          "lookback": 128,
+          "sample_count": 8,
+          "pred_len": 24,
+          "status": "OK",
+          "seconds_per_forecast": {
+            "median": 62.607852999994066,
+            "min": 60.275601499990444,
+            "max": 64.94010449999769
+          },
+          "forecasts_per_second": 0.015972437195699633,
+          "paths_per_second": 0.12777949756559706,
+          "rss_mb": 736.50390625,
+          "checks": {
+            "finite": true,
+            "rows": 24,
+            "ohlc_geometry_violation_rate": 0.0,
+            "nonpositive_price_rows": 0
+          },
+          "same_seed_max_abs_close_diff": 0.0,
+          "same_seed_max_rel_close_diff": 0.0,
+          "other_seed_max_rel_close_diff": 0.007115067848914508
+        },
+        {
+          "lookback": 512,
+          "sample_count": 1,
+          "pred_len": 24,
+          "status": "OK",
+          "seconds_per_forecast": {
+            "median": 36.39081635000184,
+            "min": 35.96871739999915,
+            "max": 36.81291530000453
+          },
+          "forecasts_per_second": 0.027479460487561978,
+          "paths_per_second": 0.027479460487561978,
+          "rss_mb": 488.59375,
+          "checks": {
+            "finite": true,
+            "rows": 24,
+            "ohlc_geometry_violation_rate": 0.08333333333333337,
+            "nonpositive_price_rows": 0
+          },
+          "same_seed_max_abs_close_diff": 0.0,
+          "same_seed_max_rel_close_diff": 0.0,
+          "other_seed_max_rel_close_diff": 0.026066036926072095
+        },
+        {
+          "lookback": 512,
+          "sample_count": 8,
+          "pred_len": 24,
+          "status": "OK",
+          "seconds_per_forecast": {
+            "median": 324.4647995500054,
+            "min": 291.7596731000085,
+            "max": 357.1699260000023
+          },
+          "forecasts_per_second": 0.0030819984213599832,
+          "paths_per_second": 0.024655987370879866,
+          "rss_mb": 562.5546875,
+          "checks": {
+            "finite": true,
+            "rows": 24,
+            "ohlc_geometry_violation_rate": 0.0,
+            "nonpositive_price_rows": 0
+          },
+          "same_seed_max_abs_close_diff": 0.0,
+          "same_seed_max_rel_close_diff": 0.0,
+          "other_seed_max_rel_close_diff": 0.01212566416117315
+        }
+      ],
+      "status": "OK",
+      "load_seconds": 4.123166099991067,
+      "provenance": {
+        "kronos_repo": "https://github.com/shiyu-coder/Kronos",
+        "kronos_commit": "67b630e67f6a18c9e9be918d9b4337c960db1e9a",
+        "kronos_tree": "2a7aada0cadce7cab6071b9bf4fdd55216dcb16e",
+        "model": "NeoQuasar/Kronos-base",
+        "model_revision": "2b554741eca47781b64468546e77fef3e85130e6",
+        "tokenizer": "NeoQuasar/Kronos-Tokenizer-base",
+        "tokenizer_revision": "0e0117387f39004a9016484a186a908917e22426",
+        "weights_sha256": {
+          "NeoQuasar/Kronos-base": {
+            "config.json": "77ebc3038b647709b92be002f801d72e1a385f4c8c2c5aa1cc6cf21fcfe44eb2",
+            "model.safetensors": "abff193acab6db1a0368e9773e75799d11403b6d054ee6d5f0a11aeabc5f4b83"
+          },
+          "NeoQuasar/Kronos-Tokenizer-base": {
+            "config.json": "2366e7ccfec76cbc19cf3c4c1b9c5d901be336ca1e83f2d2292c9bff381b77a2",
+            "model.safetensors": "59d85f6af76a2c3b8240ea06cb21db4213b4eeca053f246b23e29cf832fc6bee"
+          }
+        },
+        "max_context": 512,
+        "clip": 5.0,
+        "device": "cpu"
+      },
+      "rss_mb_before_load": 356.3515625,
+      "rss_mb_after_load": 705.54296875
+    }
+  ],
+  "gpu_after": null
+}

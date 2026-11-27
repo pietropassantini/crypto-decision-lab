@@ -23,6 +23,16 @@ forecast = [
     "torch>=2.4,<3",
     "timestral @ git+https://github.com/mistralai/timestral.git",
 ]
+# E06: runtime deps of Kronos (pins from upstream requirements.txt at 67b630e). The Kronos source is not a
+# package: clone it at the pinned commit into var/vendor/kronos (see docs/E06-CP01-runtime.md).
+kronos = [
+    "torch>=2.4,<3",
+    "einops==0.8.1",
+    "huggingface_hub==0.33.1",
+    "safetensors==0.6.2",
+    "tqdm>=4.67,<5",
+    "psutil>=5.9,<8",
+]
 
 [project.scripts]
 cdl = "crypto_decision_lab.cli:main"
