@@ -349,6 +349,10 @@ def validate_result(result: ForecastResult) -> ForecastResult:
             v = np.asarray(values, dtype=np.float64)
             if v.shape != (H,) or not np.isfinite(v).all():
                 raise ForecastContractError(f"multivariate field {name} must be {H} finite values")
+        if not result.multivariate:
+            raise ForecastContractError("multivariate capability declared but no field returned")
+    elif Capability.MULTIVARIATE.value in caps:
+        raise ForecastContractError("multivariate capability declared but no multivariate output returned")
     pd.Timestamp(result.generated_at_utc)  # parseable
     return result
 

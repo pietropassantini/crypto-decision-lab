@@ -168,6 +168,19 @@ def test_invalid_outputs_are_refused(overrides, match):
         fp.validate_result(sample_result(**overrides))
 
 
+def test_multivariate_capability_must_match_the_output():
+    """R64: symmetric to quantiles and samples."""
+    with pytest.raises(fp.ForecastContractError, match="no multivariate output"):
+        fp.validate_result(sample_result(capabilities=("point", "quantiles", "samples", "multivariate")))
+    with pytest.raises(fp.ForecastContractError, match="no field returned"):
+        fp.validate_result(sample_result(capabilities=("point", "quantiles", "samples", "multivariate"),
+                                         multivariate={}))
+    with pytest.raises(fp.ForecastContractError, match="without the multivariate capability"):
+        fp.validate_result(sample_result(multivariate={"close": np.ones(4)}))
+    fp.validate_result(sample_result(capabilities=("point", "quantiles", "samples", "multivariate"),
+                                     multivariate={"close": np.ones(4)}))
+
+
 def test_crossing_and_inconsistent_quantiles_are_refused():
     result = sample_result()
     crossed = result.quantiles.copy()
