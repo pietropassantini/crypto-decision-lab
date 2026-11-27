@@ -1,0 +1,49 @@
+step_id: E06
+status: IN_PROGRESS
+updated_at: "2026-11-27"
+agent_role: Quantitative Research Engineer / Software Architect (implementazione di E06, nessuna esecuzione sperimentale)
+agent_model: Claude Opus 5.5 (claude-opus-5-5)
+base_commit: 9899f87c3067170da5f4ae8f77833cde63a5d553
+head_commit: "90fd687 (audit CP-E06.0), commit di questo handoff"
+branch: feat/e06-kronos-zero-shot
+review_ref: "da assegnare in CP-E06.8 a un revisore diverso dall'autore"
+inputs:
+  - "Incarico PROMPT-E06 del coordinatore (2026-11-27)"
+  - "BTCUSDT-1h-raw-v1 tramite catalogo, source_manifest_sha256 75663276f48df572ef79e4bda113438d6256c98c714eeb8245f8d6ef4f2fd4d8 (solo ispezione dello schema e del conteggio finestre; nessuna metrica calcolata)"
+  - "Kronos upstream shiyu-coder/Kronos, master 67b630e67f6a18c9e9be918d9b4337c960db1e9a; pesi HF NeoQuasar (revisioni nell'audit, §4)"
+changed_paths:
+  - "docs/E06-CP00-audit.md - audit preliminare"
+  - "E06-HANDOFF.yaml - questo file"
+checkpoints:
+  - id: CP-E06.0
+    result: PASS
+    verification: |
+      git rev-parse origin/main  (atteso 9899f87)
+      python -m pytest -q -p no:cacheprovider
+      lettura di docs/E06-CP00-audit.md
+    expected: "audit documentato, commit base identificato, componenti riutilizzabili e rischi censiti, test baseline eseguiti"
+    observed: "main = origin/main = 9899f87; 623 passed in 27 min 42 s (Windows 11, Python 3.14.0, torch 2.15.0+cpu); audit completo"
+    evidence: "docs/E06-CP00-audit.md (commit 90fd687)"
+  - id: CP-E06.1
+    result: NOT_RUN
+    verification: "-"
+    expected: "runtime Kronos bloccato e benchmark tecnico su dati sintetici"
+    observed: "in attesa delle decisioni D1-D3"
+    evidence: "-"
+decisions:
+  - "Nessuna modifica a canonical.py, forecast_*.py, experiment_protocol.py, configurazioni E05/E05-P1, snapshot o manifest: E06 usa moduli e schema propri (proposta in audit §7)."
+  - "Dati letti solo tramite dataset_catalog.load_market; output solo dopo guard_research_output (archivio data/forward presente nel checkout)."
+anomalies:
+  - "Kronos predict() restituisce solo la media dei percorsi campionati: per H2 serve un'estensione circoscritta nell'adapter, testata per equivalenza."
+  - "Data di fine del pretraining (giugno 2024) emersa da una sintesi del paper, non da citazione letterale: da verificare in CP-E06.1."
+  - "ETHUSDT assente dal catalogo e dai dati locali."
+risks:
+  - "Contaminazione da pretraining dello storico BTCUSDT fino a (dichiarato) 2024-06."
+  - "Riutilizzo dello storico 2021-2026 gia osservato da E01-E05 e da S02 (Timestral su tutte le 2053 finestre)."
+  - "Nessuna GPU su questa macchina: benchmark GPU solo su Sirio."
+blockers:
+  - "D1 installazione Kronos (clone bloccato vs vendoring), D2 download ETHUSDT, D3 accesso o esecuzione su Sirio: decide il coordinatore."
+  - "D4-D6 (finestre post-cutoff, riuso archivio Timestral CP06A-v2, cadenza dei cutoff) da decidere entro CP-E06.3."
+next_action: "Dopo D1-D3: CP-E06.1, ambiente isolato con extra `kronos`, verifica della data di cutoff del pretraining, script di benchmark su dati sintetici."
+review_refs:
+  - "docs/E06-CP00-audit.md"
