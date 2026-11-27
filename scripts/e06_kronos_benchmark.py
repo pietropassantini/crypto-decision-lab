@@ -214,6 +214,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--device", default="cpu", help="cpu, cuda or cuda:N")
     parser.add_argument("--profile", choices=sorted(PROFILES), default="full")
     parser.add_argument("--models", help="comma-separated subset of mini,small,base")
+    parser.add_argument("--lookbacks", help="comma-separated lookbacks overriding the profile")
+    parser.add_argument("--samples", help="comma-separated sample counts overriding the profile")
     parser.add_argument("--seed", type=int, default=123)
     parser.add_argument("--threads", type=int, help="torch CPU threads (default: torch default)")
     parser.add_argument("--cpu-gpu-check", action="store_true", help="also compare greedy CPU vs GPU output")
@@ -232,6 +234,10 @@ def main(argv: list[str] | None = None) -> int:
     profile = dict(PROFILES[args.profile])
     if args.models:
         profile["models"] = [m.strip() for m in args.models.split(",")]
+    if args.lookbacks:
+        profile["lookbacks"] = [int(v) for v in args.lookbacks.split(",")]
+    if args.samples:
+        profile["samples"] = [int(v) for v in args.samples.split(",")]
     frame = synthetic_ohlcv(max(profile["lookbacks"]) + profile["pred_len"] + 1)
     report = {
         "schema_version": SCHEMA,

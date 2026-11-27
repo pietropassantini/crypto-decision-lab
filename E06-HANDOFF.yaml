@@ -1,10 +1,10 @@
 step_id: E06
-status: IN_PROGRESS
+status: WAITING_COORDINATOR_APPROVAL
 updated_at: "2026-11-27"
 agent_role: Quantitative Research Engineer / Software Architect (implementazione di E06, nessuna esecuzione sperimentale)
 agent_model: Claude Opus 5.5 (claude-opus-5-5)
 base_commit: 9899f87c3067170da5f4ae8f77833cde63a5d553
-head_commit: "90fd687 (CP-E06.0), 9a8f7f1 e 1166d31 (CP-E06.1), commit CP-E06.2"
+head_commit: "90fd687 (CP-E06.0), 9a8f7f1 e 1166d31 (CP-E06.1), 9960381 (CP-E06.2), commit CP-E06.3"
 branch: feat/e06-kronos-zero-shot
 review_ref: "da assegnare in CP-E06.8 a un revisore diverso dall'autore"
 inputs:
@@ -25,6 +25,9 @@ changed_paths:
   - "src/crypto_decision_lab/forecast_baselines.py - random walk, momentum, rendimenti empirici"
   - "tests/test_forecast_provider.py (43), tests/test_kronos_provider.py (11), tests/test_timestral_provider.py (8)"
   - "docs/E06-forecast-provider-contract.md"
+  - "CP-E06.3: forecast_provider.load_research_market con amount = quote_volume reale da chunk verificati (D7); 6 test nuovi"
+  - "CP-E06.3: config/experiments/E06-kronos-zero-shot-v1.json (DRAFT), docs/E06-kronos-zero-shot.md, riga E06 del backlog nel PRD"
+  - "CP-E06.3: scripts/e06_kronos_benchmark.py (opzioni --lookbacks e --samples), reports/e06/runtime_benchmark-sirio-cuda-s128.json"
 checkpoints:
   - id: CP-E06.0
     result: PASS
@@ -56,7 +59,18 @@ checkpoints:
     expected: "contratto con capacita distinte, provider Kronos con percorsi campionati, adapter Timestral, test obbligatori verdi, nessuna regressione"
     observed: "core: 43 + 9 (2 skipped) + 8 passed; venv kronos: 11 passed, compresa l'equivalenza esatta tra media dei percorsi estratti e predict() upstream su Kronos-mini reale (6 colonne, rtol 1e-6); archivio Timestral reale: 2053 cutoff, ancora del 2021-01-09 uguale al catalogo, finestra CP02 senza revisione rifiutata; suite completa core 689 passed, 3 skipped (623 preesistenti + 69 E06; gli skipped girano nel venv kronos)"
     evidence: "docs/E06-forecast-provider-contract.md; tests/test_forecast_provider.py, tests/test_kronos_provider.py, tests/test_timestral_provider.py"
+  - id: CP-E06.3
+    result: WAITING_COORDINATOR_APPROVAL
+    verification: |
+      lettura di config/experiments/E06-kronos-zero-shot-v1.json (status DRAFT) e docs/E06-kronos-zero-shot.md
+      python -m pytest -q tests/test_forecast_provider.py   (49 passed, D7 incluso)
+      python -m pytest -q   (suite completa)
+    expected: "specifica DRAFT coerente con il framework: metrica primaria unica, regola di selezione univoca, S motivato, budget su Sirio, cutoff comuni, mediane con mediane, quantili comuni, contaminazione documentata, OHLC incoerenti gestiti, rendimento ancora vs negoziabile; D7 senza regressioni"
+    observed: "specifica DRAFT scritta (sha256 LF provvisorio, cambia con D4/D6); D7 implementata: 70 chunk verificati e 50.906 righe identiche al frame ammesso sullo snapshot reale; suite 695 passed, 3 skipped; venv kronos 18 passed; nessuna previsione su dati reali di valutazione"
+    evidence: "config/experiments/E06-kronos-zero-shot-v1.json; docs/E06-kronos-zero-shot.md; reports/e06/runtime_benchmark-sirio-cuda-s128.json"
 decisions:
+  - "Coordinatore 2026-11-27: D7 opzione B (amount reale), D8 ricalcolo alla revisione bloccata in artefatti separati, D5 doppio confronto (controllato a L=168 e operativo) con 168 tra i lookback; D4 e D6 non ancora approvate."
+  - "Proposte dell'autore nella bozza: metrica primaria skill MAE vs random walk a h=24 con mediana dei percorsi; delta 0,02; Diebold-Mariano HAC+HLN e stationary bootstrap; selezione sulla sola skill di sviluppo con spareggio modello piu piccolo poi lookback piu corto; S=128; esiti CANDIDATE/INCONCLUSIVE/REJECTED/INVALID con REJECTED solo se il limite superiore esclude la rilevanza pratica."
   - "Percorsi Kronos estratti replicando il contesto nel batch con sample_count=1: identico a sample_count=S upstream, nessuna modifica al codice Kronos."
   - "Livelli di quantile nel risultato (non nella richiesta): Timestral restituisce solo 0,1/0,5/0,9; il confronto userà i livelli comuni."
   - "D1-D3 approvate dal coordinatore il 2026-11-27. Il coordinatore ha poi chiesto all'agente di eseguire direttamente il benchmark su Sirio (credenziali fornite in sessione, non salvate): eseguito in /home/sirio/e06-bench isolato, senza toccare checkout di produzione, timer o pacchetti di sistema."
@@ -70,16 +84,19 @@ anomalies:
   - "Deviazione dai pin upstream: pandas 2.3.3 invece di 2.2.2 (nessuna wheel per Python 3.14); regressione upstream comunque superata."
   - "ETHUSDT assente dal catalogo e dai dati locali."
   - "load_market normalizza a OHLCV e scarta quote_volume: l'amount reale non arriva dal canale ammesso (decisione D7 per CP-E06.3)."
-  - "Archivio Timestral CP06A-v2: 100 finestre riusate da CP02 senza revisione registrata, 41 con cutoff dal 2024-07-01 (decisione D8)."
+  - "Archivio Timestral CP06A-v2: 100 finestre riusate da CP02 senza revisione registrata, 41 con cutoff dal 2024-07-01 (D8: ricalcolo approvato)."
+  - "Benchmark S=128: VRAM allocata < 3,7 GB ma riservata dalla cache fino a 11,7 GB tra configurazioni: il runner deve svuotare la cache e limitare la memoria del processo."
   - "pandas 2.3.3 + numpy 2.5 emettono DeprecationWarning su pd.Timedelta(hours=...): in forecast_provider si usa pd.Timedelta(3600, unit='s'); il resto del repository non e toccato."
 risks:
   - "Contaminazione da pretraining dello storico BTCUSDT fino a (dichiarato) 2024-06."
   - "Riutilizzo dello storico 2021-2026 gia osservato da E01-E05 e da S02 (Timestral su tutte le 2053 finestre)."
   - "Rumore di campionamento: con S=1 la differenza tra seed e del 2-5% sul close a 24 h, con S=64 dello 0,2-0,7%; con S=32 i quantili 0,05/0,95 poggiano su 1-2 campioni. S da fissare in CP-E06.3."
 blockers:
-  - "D4-D8 da decidere entro CP-E06.3: finestre post-cutoff (D4), Timestral archivio vs live (D5), cadenza dei cutoff (D6), fonte di amount (D7), finestre Timestral senza revisione (D8)."
-next_action: "Decisioni D4-D8 del coordinatore, poi CP-E06.3: specifica DRAFT config/experiments/E06-kronos-zero-shot-v1.json (finestre, S, metriche, test statistici, regola di selezione) e STOP per approvazione."
+  - "WAITING_COORDINATOR_APPROVAL: decisioni D4 (finestre) e D6 (cadenza dei cutoff) sulla bozza; poi PRE-ETH, runner CP-E06.4, eventuale revisione indipendente della bozza, preregistrazione."
+next_action: "Il coordinatore decide D4 e D6 e approva o corregge la bozza; poi CP-E06.4 (runner con test sintetici) e PRE-ETH. Nessuna esecuzione su dati reali prima della preregistrazione."
 review_refs:
+  - "docs/E06-kronos-zero-shot.md"
+  - "config/experiments/E06-kronos-zero-shot-v1.json"
   - "docs/E06-CP00-audit.md"
   - "docs/E06-CP01-runtime.md"
   - "docs/E06-forecast-provider-contract.md"

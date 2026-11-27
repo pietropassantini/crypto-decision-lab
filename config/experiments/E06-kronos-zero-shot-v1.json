@@ -1,0 +1,265 @@
+{
+  "schema_version": "cdl.e06.experiment.v1",
+  "experiment_id": "E06-kronos-zero-shot-v1",
+  "status": "DRAFT",
+  "registered": null,
+  "drafted": "2026-11-27",
+  "author": "Claude Opus 5.5 (claude-opus-5-5), CP-E06.3",
+  "coordinator_decisions": {
+    "D1": "APPROVED 2026-11-27: Kronos source cloned at a pinned commit, verified tree, ignored by Git",
+    "D2": "APPROVED 2026-11-27: ETHUSDT from the Binance public API through the existing sync/freeze pipeline (see PRE-ETH)",
+    "D3": "APPROVED 2026-11-27: GPU work on Sirio; benchmarks run by the agent on request of the coordinator",
+    "D5": "APPROVED 2026-11-27: two distinct comparisons, (1) controlled Kronos vs Timestral at a common lookback of 168 bars, same cutoffs, targets and horizons; (2) operational comparison of the configurations selected on development only. Lookback 168 added to the Kronos candidates.",
+    "D7": "APPROVED 2026-11-27 option B: real quote_volume from the verified chunks as Kronos amount; the approximation volume*mean(OHLC) is diagnostics only, never in the primary comparison",
+    "D8": "APPROVED 2026-11-27: Timestral windows without a recorded revision are recomputed at the pinned revision into separate E06 artifacts; unverified revisions never enter the primary comparison",
+    "D4": "OPEN, see open_decisions.D4 (recommendation written into inputs.windows)",
+    "D6": "OPEN, see open_decisions.D6 (recommendation written into inputs.cutoffs)"
+  },
+  "open_decisions": {
+    "D4": {
+      "question": "Which chronological windows for development (selection), validation and confirmation?",
+      "alternatives": {
+        "A_post_cutoff_three_windows": "development 2024-07-01..2025-03-01 (243 cutoffs), validation 2025-03-01..2025-11-01 (245), confirmation 2025-11-01..2026-10-23 (356), all after the declared pretraining cutoff, 24 h embargo between windows",
+        "B_contaminated_development": "development 2021-02..2024-06 (1087 cutoffs, inside the pretraining period), validation and confirmation as A merged or split",
+        "C_two_windows": "development 2024-07..2025-03, a single confirmation 2025-03..2026-10 (601 cutoffs), no separate validation",
+        "D_shorter_development": "development 2024-07..2024-11 (about 120 cutoffs), validation 2024-11..2025-09, confirmation 2025-09..2026-10"
+      },
+      "recommendation": "A",
+      "rationale": "A keeps every number that decides the outcome after the declared pretraining cutoff and keeps the repository's three-phase protocol (selection, one validation, one confirmation). B would select on data Kronos has probably memorised: larger models and longer contexts could win selection through memorisation, a bias that cannot be measured. C has more power on a single test but loses the replication within the history that E01-E05 rely on. D buys power for confirmation at the cost of a noisy selection among 12 candidates on about 120 points.",
+      "scientific_consequences": "With A the evidence is post-cutoff as declared by the authors, not independent; validation (245) and confirmation (356) are small samples, so INCONCLUSIVE is plausible. The retrospective window stays exploratory.",
+      "computational_consequences": "Development costs 11.7 GPU hours (12 candidates x 243 cutoffs); B would cost about 52 hours for development alone; C and D move cost between phases without changing the total much."
+    },
+    "D6": {
+      "question": "How many cutoffs per day?",
+      "alternatives": {
+        "A_daily_0000": "one cutoff per day at 00:00 UTC: 243/245/356 cutoffs",
+        "B_four_per_day": "00:00, 06:00, 12:00, 18:00 UTC: about 4 x the observations; target periods overlap for h=8 (partly) and h=24 (by 18 h)",
+        "C_hourly": "every hour: 24 x the observations, heavy overlap at every horizon above 1",
+        "D_daily_random_hour": "one cutoff per day at an hour drawn once with a fixed seed: covers the day without overlap"
+      },
+      "recommendation": "A",
+      "rationale": "A gives non-overlapping 24 h targets (one independent-looking observation per day, HAC only for volatility clustering), matches exactly the cutoffs of the Timestral archive (needed for the D5 controlled comparison without new inference except the 41 unpinned windows), and is the decision time of E05. B and C add observations that are strongly correlated at h=24, so the effective sample grows much less than the count while compute grows 4 or 24 times. D removes the single-hour limitation but loses the Timestral archive (every Timestral window recomputed) and the alignment with E05.",
+      "scientific_consequences": "A cannot say anything about other hours of the day (threat declared). For h=1 and h=4, B would give much more information; this can be an exploratory or a future preregistered analysis.",
+      "computational_consequences": "A: 17-58 GPU hours for the preregistered stages. B: about 4 x (68-232 hours, over the 72-hour cap unless the candidate grid is reduced). C: impractical on one RTX 3060 (about 24 x)."
+    }
+  },
+  "origin": {
+    "question": "Does Kronos, a foundation model pretrained on K-line data, forecast BTCUSDT hourly prices zero-shot better than simple baselines out of sample, and are its sampled distributions calibrated enough to serve as research features? A negative result, correctly established, is a valid outcome.",
+    "scope": "Forecasting only. No fine-tuning, no strategy, no order, no paper or live session. The economic value of the forecasts (H4) needs a separate preregistered experiment (E07) and is not evaluated here.",
+    "evidence": [
+      "docs/E06-CP00-audit.md: repository and upstream audit, leakage and contamination census",
+      "docs/E06-CP01-runtime.md: pinned runtime, CPU and GPU benchmarks, reproducibility (bit-identical with a fixed seed on the same device)",
+      "docs/E06-forecast-provider-contract.md: causal forecast contract, Kronos sampled paths (equivalent to upstream predict), Timestral adapters, baselines",
+      "reports/e06/runtime_benchmark-sirio-cuda-s128.json: cost of every candidate at S=128 on Sirio"
+    ],
+    "independence": "E06 shares no artifact, session or dataset role with E05 and E05-P1 and never reads BTCUSDT-1h-forward-v1."
+  },
+  "hypotheses": {
+    "H1": {
+      "role": "PRIMARY",
+      "statement": "The median of Kronos zero-shot sampled paths forecasts the 24-hour-ahead BTCUSDT close, expressed as a return on the anchor, with a lower mean absolute error than the random walk, on chronological out-of-sample windows."
+    },
+    "H2": {
+      "role": "SECONDARY, preregistered, does not change the outcome",
+      "statement": "Kronos empirical quantiles are calibrated (interval coverage close to nominal) and beat a simple empirical-return distribution in pinball loss."
+    },
+    "H3": {
+      "role": "SECONDARY, preregistered, does not change the outcome",
+      "statement": "With the same model, revision, lookback, cutoffs and seeds, OHLCV input (real amount) gives a lower error than close-only input. Only this controlled ablation is read as evidence on H3; Kronos vs Timestral differences are model differences (architecture, pretraining) and are not attributed to the covariates."
+    },
+    "H4": {
+      "role": "OUT OF SCOPE",
+      "statement": "Decision value of the Kronos features: future experiment E07 with its own protocol. No strategy is optimised on E06 data."
+    }
+  },
+  "inputs": {
+    "primary_dataset": {
+      "dataset_id": "BTCUSDT-1h-raw-v1",
+      "source_manifest_sha256": "75663276f48df572ef79e4bda113438d6256c98c714eeb8245f8d6ef4f2fd4d8",
+      "symbol": "BTCUSDT",
+      "market": "Binance spot",
+      "timeframe": "1h",
+      "access": "crypto_decision_lab.forecast_provider.load_research_market(dataset_id, include_amount=True): catalog admission with the CP08 guards, checksum-verified loader, amount = real quote_volume re-read from the same verified chunks with exact OHLCV equality (D7)",
+      "anomalies": "the 19 snapshot anomalies are excluded bars (none after 2024-01-01); no fill, no interpolation"
+    },
+    "replication_dataset": {
+      "dataset_id": "ETHUSDT-1h-raw-v1",
+      "status": "TO_BUILD before preregistration (PRE-ETH)",
+      "source_manifest_sha256": null,
+      "rule": "Built with sync + freeze from the Binance public klines for 2021-01-01T00:00Z to 2026-10-23T16:00Z (same bounds as the BTCUSDT snapshot), catalog role research, quality report and manifest committed; its sha256 is written here before the status changes to PREREGISTERED. If it cannot be built or fails quality control the replication is NOT_RUN and is never declared done."
+    },
+    "reserved_never_read": ["BTCUSDT-1h-forward-v1"],
+    "temporal_contract": {
+      "index": "bar open time, UTC, hour-aligned",
+      "cutoff": "T, hour-aligned UTC; inputs are the bars opening in [T - L h, T) (last one closes at T)",
+      "anchor": "close of the bar opening at T - 1h",
+      "target_step_h": "close of the bar opening at T + (h-1) h, observable at T + h",
+      "horizons_steps": [1, 4, 8, 24],
+      "forecast_length": 24,
+      "validity": "a cutoff is valid when all 512 context bars before T (largest candidate lookback) and all 24 target bars plus the bar opening at T + 24h (tradable exit) exist and are not anomalous; the same rule as freeze.generate_windows, applied to the largest lookback so that every model and baseline uses the SAME cutoffs"
+    },
+    "returns": {
+      "anchor_return": "r_anchor(h) = close(T+(h-1)h) / close(T-1h) - 1. Forecast target of every metric in this specification.",
+      "tradable_return": "r_trade(h) = open(T+h h) / open(T) - 1: entry at the first price after the decision (open of bar T, as in decision_contract) and exit at the open h bars later. Reported only as a diagnostic (directional accuracy against r_trade and the distribution of r_anchor - r_trade); never used for a criterion. Any trading claim needs E07."
+    },
+    "cutoffs": {
+      "decision": "D6 OPEN",
+      "recommended": "one cutoff per day at 00:00 UTC",
+      "counts_recommended_windows": {"development": 243, "validation": 245, "confirmation": 356},
+      "count_source": "timestamps and anomaly list of the snapshot manifest only (no price or target read), 2026-11-27"
+    },
+    "windows": {
+      "decision": "D4 OPEN",
+      "recommended": {
+        "development": {"start": "2024-07-01 00:00", "end": "2025-03-01 00:00", "use": "model, lookback selection and minimum-detectable-effect estimate only"},
+        "validation": {"start": "2025-03-01 00:00", "end": "2025-11-01 00:00", "use": "one evaluation of the frozen selection"},
+        "confirmation": {"start": "2025-11-01 00:00", "end": "2026-10-23 00:00", "use": "one evaluation of the frozen selection"}
+      },
+      "membership": "a cutoff T belongs to a window when start <= T and T + 24h <= end (embargo: targets of a window never reach into the next one); with daily 00:00 cutoffs the last cutoff of a window is end - 1 day",
+      "lookback_overlap": "contexts of the first cutoffs of a window contain bars of the previous window: allowed (inputs, not targets; nothing is fitted)",
+      "pretraining_cutoff": "Kronos pretraining data extend to June 2024 (arXiv 2508.02739v1, Forecasting Task Setup, verbatim); all three windows start on or after 2024-07-01",
+      "retrospective_window": {"start": "2021-02-01 00:00", "end": "2024-07-01 00:00", "valid_cutoffs": 1087, "use": "EXPLORATORY ONLY, contaminated (Binance crypto hourly data in the Kronos corpus from 2021-01-31, Table 13), run last and only within the exploratory budget; never enters a criterion"}
+    }
+  },
+  "models": {
+    "kronos": {
+      "source": {"repo": "https://github.com/shiyu-coder/Kronos", "commit": "67b630e67f6a18c9e9be918d9b4337c960db1e9a", "tree": "2a7aada0cadce7cab6071b9bf4fdd55216dcb16e"},
+      "weights": "revisions and sha256 pinned in crypto_decision_lab.kronos_runtime.WEIGHTS (verified at every load)",
+      "provider": "crypto_decision_lab.kronos_provider.KronosForecastProvider (paths by batch replication, equivalence with upstream predict tested)",
+      "device": "cuda on Sirio (RTX 3060); every E06 Kronos forecast on the same device, torch 2.15.0+cu132 as in reports/e06/sirio-venv-freeze.txt",
+      "sampling": {"sample_count": 128, "T": 1.0, "top_k": 0, "top_p": 0.9, "note": "upstream predict defaults; fixed, not tuned"},
+      "seed": "seed(T) = hours since the Unix epoch of the cutoff T; identical for every Kronos configuration and input mode at the same cutoff (common random numbers)",
+      "point_forecast": "median of the 128 close paths (numpy.quantile 0.5, method linear). The mean of the paths (= upstream predict) is kept as a diagnostic only.",
+      "quantile_levels": [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95],
+      "primary_input_mode": "ohlcv with amount = real quote_volume (amount_policy require)",
+      "candidates": {
+        "models": ["mini", "small", "base"],
+        "lookbacks": [128, 168, 256, 512],
+        "input_mode": "ohlcv",
+        "grid_order": "mini-128, mini-168, mini-256, mini-512, small-128, ..., base-512 (12 configurations)"
+      },
+      "sample_count_rationale": "The point forecast is a Monte Carlo median. Its standard error is about 1.2533 * sigma / sqrt(S); with sigma of the 24 h return about 2.9% (CP-E06.1 synthetic scale, comparable to BTCUSDT) S=128 gives about 0.32 percentage points per forecast. This extra noise inflates the expected absolute error by about sigma_mc^2 * f(0), i.e. about 0.6% of the MAE at S=128 against 1.2% at S=64 and 0.3% at S=256. The bias works against Kronos, so a CANDIDATE is conservative, and at S=128 it stays well under the 2% practical threshold. S=128 also leaves about 6 paths in each 5% tail for the 0.05/0.95 quantiles. S=256 would double the compute (CP-E06.1: cost linear in S beyond 8-32) for a gain of about 0.3% of MAE."
+    },
+    "timestral": {
+      "model": "mistralai/Timestral-209M",
+      "revision": "9874d252ab0aae16f7f7c999f98f98d6ad7d8365",
+      "lookback": 168,
+      "point_forecast": "model median (p50)",
+      "quantile_levels": [0.1, 0.5, 0.9],
+      "sources": "TimestralArchiveProvider on S02-CP06A-historical-expansion-v2 for windows archived at the pinned revision; the windows without a recorded revision (41 cutoffs from 2024-07-01, all reused from S02-CP02) are recomputed with TimestralLiveProvider at the pinned revision on CPU into reports/e06 artifacts separate from the archive (D8)",
+      "recompute_check": "before using recomputed forecasts, TimestralLiveProvider recomputes 10 archived pinned windows of 2021 (pre-cutoff, no target read; evenly spaced among the pinned 2021 windows) and must match the archived p10/p50/p90 within relative 1e-5. If not, ALL Timestral forecasts of the three windows are recomputed live (none taken from the archive), so that no comparison mixes two Timestral pipelines.",
+      "never": "forecasts with an unverified revision never enter a comparison (allow_unpinned_revision stays False)"
+    }
+  },
+  "baselines": {
+    "random_walk": {"role": "PRIMARY baseline", "provider": "forecast_baselines.RandomWalkProvider", "point": "anchor (last close)"},
+    "momentum": {"provider": "forecast_baselines.MomentumProvider(window=24)", "point": "anchor * exp(drift * h), drift = mean hourly log return of the last 24 hours", "rationale": "24 h matches the primary horizon and the momentum_24h feature already used in the repository; fixed, not tuned"},
+    "empirical_returns": {"provider": "forecast_baselines.EmpiricalReturnProvider(min_observations=30)", "lookback": 512, "point": "median of the overlapping h-hour returns inside the 512-bar context", "role": "probabilistic baseline for H2 (quantiles at the same 7 levels)"},
+    "timestral": {"role": "foundation-model reference (D5 comparisons), see models.timestral"},
+    "timesfm": "not included (optional in the assignment, not required; no pinned runtime)"
+  },
+  "metrics": {
+    "units": "every error is in return units relative to the anchor: e = forecast/anchor - actual/anchor",
+    "primary": {
+      "name": "MAE skill against the random walk at h = 24",
+      "definition": "skill = 1 - mean_T |e_kronos(T)| / mean_T |e_rw(T)|, e_kronos from the median of the paths, e_rw = -r_anchor(24)",
+      "horizon": 24,
+      "baseline": "random_walk",
+      "practical_threshold_delta": 0.02
+    },
+    "point_secondary": ["MAE in price and in return units, per horizon 1/4/8/24", "RMSE (return units)", "directional accuracy: sign of the forecast return vs sign of r_anchor, cutoffs with a zero forecast or zero actual return excluded and counted; also reported against r_trade (diagnostic)", "skill against momentum, empirical_returns and timestral"],
+    "median_vs_median": "MAE comparisons use the median of every probabilistic model (Kronos paths median, Timestral p50, empirical median). random_walk and momentum are point forecasts and are compared as such.",
+    "probabilistic_secondary": ["pinball loss averaged over the COMMON levels of the compared models: {0.1, 0.5, 0.9} for any comparison with Timestral, all 7 levels for Kronos vs empirical_returns", "coverage and mean width of the central 80% (0.10-0.90) and 90% (0.05-0.95) intervals", "Brier score of the event r_anchor(h) > 0 for prob_up_empirical (Kronos) vs the up-frequency of h-hour returns in the 512-bar context (empirical) vs the constant 0.5", "CRPS for Kronos from the 128 paths (fair energy-form estimator) and for empirical_returns from its context returns; not computed for Timestral (3 quantiles only)", "PIT histogram (10 bins) and reliability diagram (10 bins) for Kronos"],
+    "ohlc_inconsistency": "Targets and errors use the close only. The fraction of sampled bars with high < max(open, close) or low > min(open, close) is recorded per forecast (diagnostics.path_bar_geometry_violation_rate) and summarised per window; nothing is corrected, clipped or resampled. A non-finite or non-positive sampled close makes the forecast invalid (contract error), see failure_handling."
+  },
+  "statistics": {
+    "unit_of_observation": "one cutoff (one forecast per model per cutoff); with daily cutoffs and horizons <= 24 h the target periods of consecutive cutoffs do not overlap",
+    "primary_test": "one-sided Diebold-Mariano test on d_T = |e_rw(T)| - |e_kronos(T)| (H0: E[d] <= 0), Newey-West HAC variance with Bartlett kernel and lag floor(4 * (n/100)^(2/9)) (serial dependence through volatility clustering), Harvey-Leybourne-Newbold small-sample correction, Student t with n-1 degrees of freedom",
+    "confidence_intervals": "stationary bootstrap (Politis-Romano) of the cutoff sequence, expected block length 7 cutoffs, B = 10000, seed 20261127, percentile intervals for skill (90% two-sided, i.e. 95% one-sided bounds)",
+    "alpha": 0.05,
+    "multiplicity": "The primary hypothesis is a single test (one configuration frozen on development, one horizon, one baseline, one metric): no correction. Secondary families each get a Holm-Bonferroni correction within the family and are reported with adjusted p-values: S1 = Kronos selected vs {random_walk, momentum, empirical_returns, timestral} x horizons {1, 4, 8, 24} minus the primary cell (15 tests); S2 = H2 (pinball vs empirical_returns at 4 horizons = 4 tests); S3 = H3 (ohlcv vs close_only and ohlc vs close_only at h=24 = 2 tests, two-sided); S4 = D5 controlled (Kronos mini/small/base at L=168 vs Timestral, MAE and pinball at 4 horizons = 24 tests, two-sided).",
+    "minimum_detectable_effect": "After selection and before validation, the runner estimates from DEVELOPMENT only the standard deviation and HAC variance of d_T for the selected configuration and reports the minimum skill detectable with power 0.8 at the validation and confirmation sample sizes. Reported in selection.json; it does not change any criterion.",
+    "minimum_sample": {"development": 200, "validation": 200, "confirmation": 300}
+  },
+  "selection": {
+    "data": "development window only",
+    "candidates": "the 12 Kronos configurations of models.kronos.candidates, input_mode ohlcv, S=128",
+    "rule": "highest MAE skill against random_walk at h=24 on development. Ties (skill difference < 0.001) -> smaller model (mini < small < base) -> shorter lookback. Exactly one configuration is selected; there is no minimum skill to be selected.",
+    "invalid": "if development has fewer than 200 common valid cutoffs, the outcome is INCONCLUSIVE and validation is not run",
+    "freeze": "selection.json (configuration, development metrics of all 12 candidates, MDE estimate, digests) is written once and committed to the repository before any forecast on validation or confirmation is generated"
+  },
+  "acceptance": {
+    "validation_pass": ["skill_val >= 0.02 (practical threshold)", "primary Diebold-Mariano p < 0.05 (one-sided)"],
+    "confirmation_pass": ["skill_conf > 0", "primary Diebold-Mariano p < 0.05 (one-sided)"],
+    "outcomes": {
+      "INVALID": "protocol or integrity violation: spec digest, dataset manifest, pins (code, weights, Timestral revision), device, forward isolation, failure rate above 1% of a window's cutoffs, or any forecast generated on validation/confirmation before selection.json was committed",
+      "CANDIDATE": "validation_pass and confirmation_pass. Admits Kronos to prospective research (E06-P1) and to a future E07 proposal only; it is NOT an authorisation for paper or live trading.",
+      "INCONCLUSIVE": "a window below its minimum sample; or validation not passed while the 95% one-sided upper bound of skill_val is >= 0.02 (a practically relevant improvement is not excluded); or validation passed and confirmation not passed",
+      "REJECTED": "validation not passed and the 95% one-sided upper bound of skill_val is < 0.02 (a practically relevant improvement is excluded)"
+    },
+    "evaluation_rule": "validation and confirmation are each evaluated once, both always, after selection.json is committed. The outcome follows only from the rules above.",
+    "secondary_labels": {
+      "H2": "SUPPORTED if, on both validation and confirmation, 80% coverage is in [0.75, 0.85] and 90% coverage in [0.85, 0.95] at h=24 and the pinball skill against empirical_returns at h=24 is > 0 with Holm-adjusted p < 0.05; NOT_SUPPORTED if the coverage band fails on both windows or the pinball skill is <= 0 on both; otherwise MIXED",
+      "H3": "OHLCV_BETTER / CLOSE_ONLY_BETTER / NO_DIFFERENCE from the two-sided Holm-adjusted test on confirmation at h=24",
+      "replication_ETHUSDT": "REPLICATED if the frozen configuration, run on ETHUSDT on the same validation and confirmation windows, has skill_conf > 0 with one-sided p < 0.05; NOT_REPLICATED otherwise; NOT_RUN if PRE-ETH fails. Never changes the BTCUSDT outcome."
+    }
+  },
+  "comparisons": {
+    "primary": "Kronos selected configuration vs random_walk, h=24, validation and confirmation",
+    "D5_controlled": "Kronos mini, small and base at L=168 (ohlcv, S=128, same seeds) vs Timestral L=168 on the same validation and confirmation cutoffs, horizons 1/4/8/24; MAE median vs median and pinball on {0.1, 0.5, 0.9}. Family S4.",
+    "D5_operational": "Kronos selected configuration vs Timestral (its only configuration, L=168) vs random_walk, momentum, empirical_returns on the same cutoffs. Family S1.",
+    "H3_ablation": "selected model and lookback in modes ohlcv, ohlc and close_only, same cutoffs and seeds, confirmation (validation reported). Family S3.",
+    "common_cutoffs": "every comparison uses exactly the window's common valid cutoffs on which every compared provider produced a valid forecast"
+  },
+  "failure_handling": "A provider error (contract error, non-finite or non-positive output, OOM after one retry with empty CUDA cache) at a cutoff removes that cutoff from every comparison of that window and is listed with its cause in report.json. More than 1% of a window's cutoffs removed -> INVALID. Nothing is imputed and no forecast is regenerated with a different seed.",
+  "exploratory_not_preregistered": [
+    "Regimes, defined from data before each cutoff only: trailing 30-day return terciles (bear / sideways / bull) and trailing 30-day realised volatility above or below its development median (high / low). Metrics per regime, labelled EXPLORATORY; they never change the outcome.",
+    "Retrospective contaminated window 2021-02 to 2024-06 for the selected configuration, labelled RETROSPECTIVE-CONTAMINATED.",
+    "Error by hour of the target and by horizon 1..24.",
+    "Mean-of-paths (upstream predict) vs median-of-paths point forecast.",
+    "amount approximation volume*mean(OHLC) vs real amount for the selected configuration (D7 diagnostic)."
+  ],
+  "compute_budget": {
+    "source": "reports/e06/runtime_benchmark-sirio-cuda-s128.json (Sirio RTX 3060, S=128, 24 steps): seconds per forecast mini 0.90/1.13/1.75/3.65, small 4.30/5.42/8.48/16.85, base 16.13/20.56/31.73/62.64 for L=128/168/256/512",
+    "stages_gpu_hours": {
+      "development_12_candidates": "173.5 s per cutoff x 243 = 11.7 h",
+      "selected_on_validation_and_confirmation": "601 cutoffs: 0.15 h (mini-128) to 10.5 h (base-512)",
+      "H3_two_extra_modes": "2 x the line above: 0.3 h to 20.9 h",
+      "D5_controlled_L168_three_models": "27.1 s x 601 = 4.5 h (the cutoffs of the selected configuration are reused if it is at L=168)",
+      "ETHUSDT_replication": "0.15 h to 10.5 h",
+      "total_preregistered": "about 17 h (best) to 58 h (worst)",
+      "exploratory_retrospective": "1087 cutoffs: 0.3 h to 18.9 h, only after everything else"
+    },
+    "timestral_cpu": "about 0.4 s per window on CPU (deterministic, synthetic check 2026-11-27): 41 recomputed + 10 check windows, under 1 minute",
+    "caps": "72 GPU hours for the preregistered stages, 20 for the exploratory one. A stage taking more than 1.5 x its estimate is paused and reported; the protocol is not changed to save time.",
+    "co_tenancy": "allocated VRAM stays under 3.7 GB, but the PyTorch cache reserves up to 11.7 GB across configurations: the runner empties the CUDA cache between configurations and caps the process memory fraction; any LLM server on Sirio is stopped or limited by the operator during the run (recorded in the run log, gpu_before/gpu_after)",
+    "isolation": "runs in /home/sirio/e06-bench or an equivalent dedicated directory, never in the production checkout; no effect on the forward collection timers or on E05-P1"
+  },
+  "prerequisites_before_preregistration": [
+    "PRE-ETH: ETHUSDT-1h-raw-v1 snapshot built, quality-checked, catalogued and its source_manifest_sha256 written in inputs.replication_dataset",
+    "PRE-D4-D6: coordinator decisions D4 and D6 recorded in coordinator_decisions",
+    "PRE-RUNNER: CP-E06.4 runner committed with synthetic tests; its commit recorded at preregistration",
+    "PRE-REVIEW: independent review of the DRAFT (recommended, as for E05-P1)"
+  ],
+  "checkpoints": [
+    {"id": "CP-E06.5.0", "check": "Spec status PREREGISTERED and sha256 (LF) equal to the backlog row; dataset manifests, Kronos pins and Timestral revision verified by the runner before any forecast."},
+    {"id": "CP-E06.5.1", "check": "Timestral recompute check on 10 pinned 2021 windows (relative 1e-5) and the 41 recomputed windows written to reports/e06 artifacts; archive untouched (digests before and after)."},
+    {"id": "CP-E06.5.2", "check": "Development: 12 candidates on the common cutoffs; selection.json written once and committed before validation; rerun of 5 development cutoffs reproduces the samples bit for bit (same device)."},
+    {"id": "CP-E06.5.3", "check": "Validation and confirmation evaluated once each with the frozen configuration and all comparisons; report.json with primary result, secondary families, diagnostics and outcome."},
+    {"id": "CP-E06.5.4", "check": "Independent review (CP-E06.8) before the coordinator records the outcome."}
+  ],
+  "threats": [
+    "Pretraining contamination: Kronos was pretrained on data up to June 2024 including Binance crypto and perpetual hourly bars from 2021-01-31 (paper, Table 13). All three windows start after the declared cutoff, but the separation is stated by the authors and cannot be verified by us: the historical evidence is 'post-cutoff as declared', not independent. Only E06-P1 (prospective) is clean.",
+    "Indirect contamination through checkpoint selection: the paper's test period starts in July 2024 and includes Binance spot pairs; the released weights may have been chosen with knowledge of that period. Our development window overlaps it.",
+    "Reuse of observed history: 2024-07 to 2026-10 was already used by E01-E05 (strategy backtests) and by S02 (Timestral on every daily window); the author and the coordinator know the broad behaviour of BTCUSDT and of Timestral there. Windows and criteria were fixed without computing any E06 metric on these data.",
+    "Low power: about 245 and 356 daily observations; a 2% MAE improvement over the random walk may not be detectable. INCONCLUSIVE is a likely outcome and is reported as such; the MDE estimate from development makes it explicit before validation.",
+    "Single cutoff hour (00:00 UTC) if D6 is approved as recommended: results may not transfer to other hours.",
+    "Single primary asset; ETHUSDT replication is secondary and highly correlated with BTCUSDT.",
+    "Monte Carlo noise of the median (S=128) inflates Kronos MAE by about 0.6%: a bias against Kronos, stated in the sample-count rationale.",
+    "Kronos clips the normalised context at +-5 standard deviations and truncates nothing else; extreme bars are therefore compressed in the input (diagnostic context_clipped_fraction).",
+    "Timestral archive produced with an older software stack on CPU; mixing pipelines is prevented by the recompute check."
+  ],
+  "artifacts": ["preregistration.json", "selection.json", "predictions.parquet (one row per cutoff x provider x horizon: point, quantiles, actual, digests)", "samples/ (Kronos paths, one .npy per cutoff and configuration with samples_sha256 in predictions.parquet)", "metrics.json", "calibration.json", "statistical_tests.json", "runtime_benchmark.json", "report.json", "manifest.json"],
+  "command": "python -m crypto_decision_lab.kronos_experiment develop --spec config/experiments/E06-kronos-zero-shot-v1.json; commit selection.json; python -m crypto_decision_lab.kronos_experiment evaluate --spec config/experiments/E06-kronos-zero-shot-v1.json",
+  "prompt": "Lavora esclusivamente sull'esperimento E06 del repository Crypto Decision Lab. Leggi Crypto_Decision_Lab_PRD.md, docs/E06-kronos-zero-shot.md e questa specifica; verifica che lo sha256 (fine riga LF) coincida con quello registrato nella riga E06 del backlog e che status sia PREREGISTERED. Esegui CP-E06.5.0 e CP-E06.5.1, poi la fase develop sul solo sviluppo, committa selection.json, poi la fase evaluate una sola volta. Non modificare specifica, finestre, metriche, soglie o configurazioni dopo aver visto un risultato; non leggere BTCUSDT-1h-forward-v1; non toccare E05, E05-P1 o il checkout di produzione su Sirio. Riporta per ogni checkpoint comando, atteso, osservato ed evidenza."
+}
