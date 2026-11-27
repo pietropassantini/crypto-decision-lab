@@ -1,12 +1,11 @@
 # E06 — Kronos Zero-Shot Forecasting
 
-**Stato:** specifica `config/experiments/E06-kronos-zero-shot-v1.json` in **DRAFT** —
-**WAITING_COORDINATOR_APPROVAL**. Nessuna previsione su dati reali di sviluppo, validazione o conferma è stata
-generata.
-**Branch:** `feat/e06-kronos-zero-shot` · **Autore:** Claude Opus 5.5 · **Data:** 2026-11-27
+**Stato:** specifica `config/experiments/E06-kronos-zero-shot-v1.json` in **DRAFT** — **WAITING_INDEPENDENT_REVIEW**.
+Nessuna previsione è stata generata su dati reali di sviluppo, validazione o conferma.
+**Branch:** `feat/e06-kronos-zero-shot` · **Autore:** Claude Opus 5.5 · **Aggiornato:** 2026-11-27
 
-Obiettivo: scoprire se Kronos prevede BTCUSDT zero-shot meglio di baseline semplici, non dimostrarlo. Un REJECTED o
-un INCONCLUSIVE ben motivati sono esiti validi.
+Obiettivo: scoprire se Kronos prevede BTCUSDT zero-shot meglio di baseline semplici, non dimostrarlo. Un REJECTED o un
+INCONCLUSIVE ben motivati sono esiti validi.
 
 | Livello | Esperimento | Domanda |
 |---|---|---|
@@ -20,209 +19,208 @@ un INCONCLUSIVE ben motivati sono esiti validi.
 |---|---|---|---|
 | CP-E06.0 | Audit | PASS | `docs/E06-CP00-audit.md` |
 | CP-E06.1 | Runtime bloccato e benchmark | PASS | `docs/E06-CP01-runtime.md`, `reports/e06/` |
-| CP-E06.2 | Contratto Forecast Provider | PASS (soggetto a revisione indipendente) | `docs/E06-forecast-provider-contract.md` |
-| CP-E06.3 | Specifica DRAFT | **WAITING_COORDINATOR_APPROVAL** | questo documento, specifica |
-| CP-E06.4 | Runner | TODO (implementazione e test sintetici ammessi prima dell'approvazione) | — |
-| CP-E06.5 | Esecuzione storica | BLOCKED: approvazione e preregistrazione | — |
-| CP-E06.6 | Protocollo prospettico E06-P1 | TODO | — |
-| CP-E06.7 | Dashboard e contratto delle feature | TODO | — |
-| CP-E06.8 | Revisione indipendente | TODO | — |
+| CP-E06.2 | Contratto Forecast Provider | PASS, soggetto a revisione | `docs/E06-forecast-provider-contract.md` |
+| CP-E06.3 | Specifica | DRAFT con D1–D8 decise, **WAITING_INDEPENDENT_REVIEW** | specifica, questo documento |
+| PRE-ETH | Snapshot ETHUSDT | DONE | `reports/e06/pre-eth.json` |
+| CP-E06.4 | Runner | implementato, test sintetici verdi, soggetto a revisione | `src/crypto_decision_lab/kronos_experiment.py`, §8 |
+| CP-E06.5 | Esecuzione storica | BLOCKED: revisione indipendente e preregistrazione | — |
+| CP-E06.6–8 | Protocollo prospettico, dashboard, revisione finale | TODO | — |
 
-## 2. Decisioni
+Revisione indipendente obbligatoria prima della preregistrazione: `docs/REVIEWER-PROMPT-E06-PRE.md`.
 
-| # | Decisione | Stato |
+## 2. Decisioni del coordinatore
+
+| # | Decisione | Data |
 |---|---|---|
-| D1 | Clone Kronos bloccato al commit `67b630e`, tree verificato | APPROVATA |
-| D2 | ETHUSDT da API pubblica con `sync` + `freeze` | APPROVATA, da eseguire (PRE-ETH) |
-| D3 | GPU su Sirio | APPROVATA |
-| D5 | Due confronti: controllato a L=168 (Kronos mini/small/base vs Timestral, stessi cutoff, target e orizzonti) e operativo (configurazioni scelte sul solo sviluppo); 168 aggiunto ai lookback candidati | APPROVATA |
-| D7 | `amount` = `quote_volume` reale dai chunk verificati; approssimazione solo diagnostica | APPROVATA, **implementata** (§5) |
-| D8 | Finestre Timestral senza revisione ricalcolate alla revisione bloccata, in artefatti E06 separati | APPROVATA, procedura nella specifica |
-| **D4** | Finestre temporali | **APERTA**: §3 |
-| **D6** | Cadenza dei cutoff | **APERTA**: §4 |
+| D1 | Clone Kronos bloccato al commit `67b630e`, tree verificato | 2026-11-27 |
+| D2 | ETHUSDT con `sync` + `freeze` | 2026-11-27, eseguita (§6) |
+| D3 | GPU su Sirio | 2026-11-27 |
+| D4 | Alternativa A: tre finestre dopo il cutoff dichiarato del pretraining | 2026-11-27 |
+| D5 | Confronto controllato a L=168 e confronto operativo; 168 tra i lookback | 2026-11-27 |
+| D6 | Alternativa A: un cutoff al giorno alle 00:00 UTC | 2026-11-27 |
+| D7 | `amount` = `quote_volume` reale dai chunk verificati | 2026-11-27, implementata |
+| D8 | Timestral senza revisione ricalcolato alla revisione bloccata, in artefatti separati | 2026-11-27, implementata nel runner |
+| — | S = 128; seed = ore dall'epoch Unix del cutoff | 2026-11-27 |
+| — | Metrica primaria, soglie e budget approvati come impostazione, salvo revisione indipendente | 2026-11-27 |
 
-## 3. D4 — Finestre (aperta)
+Le alternative scartate per D4 e D6, con motivazioni e conseguenze, restano nella specifica sotto `resolved_decisions`.
 
-| Alternativa | Contenuto | Cutoff |
+## 3. Finestre, cutoff, embargo
+
+| Finestra | Intervallo | Cutoff validi |
 |---|---|---|
-| **A (raccomandata)** | sviluppo 2024-07-01→2025-03-01, validazione 2025-03-01→2025-11-01, conferma 2025-11-01→2026-10-23, embargo 24 h | 243 / 245 / 356 |
-| B | sviluppo nel periodo di pretraining (2021-02→2024-06), validazione e conferma dopo | 1087 / … |
-| C | sviluppo 2024-07→2025-03 e un'unica conferma 2025-03→2026-10 | 243 / 601 |
-| D | sviluppo corto 2024-07→2024-11, validazione 2024-11→2025-09, conferma 2025-09→2026-10 | ~120 / … |
+| Sviluppo | 2024-07-01 → 2025-03-01 | 243 |
+| Validazione | 2025-03-01 → 2025-11-01 | 245 |
+| Conferma | 2025-11-01 → 2026-10-23 | 356 |
 
-**Raccomandazione A.** Tutto ciò che decide l'esito resta dopo il cutoff di pretraining dichiarato (giugno 2024) e si
-mantiene il protocollo a tre fasi del repository.
-- **B:** selezionerebbe su dati che Kronos ha probabilmente memorizzato. Modelli e contesti più grandi potrebbero
-  vincere la selezione per memorizzazione, con un bias non misurabile.
-- **C:** ha più potenza su un solo test ma perde la replica interna.
-- **D:** rende rumorosa la selezione tra 12 candidati.
+- **Cutoff:** uno al giorno alle 00:00 UTC.
+- **Embargo:** nessuna sovrapposizione dei target tra finestre. T appartiene a una finestra se `start ≤ T` e
+  `T + 24h ≤ end`, quindi i 24 close target di ogni cutoff stanno nella sua finestra. L'unica grandezza che tocca la
+  finestra successiva è l'uscita negoziabile diagnostica dell'ultimo cutoff: l'open della prima barra della
+  finestra dopo, mai usata in un criterio.
+- **Contesti a cavallo del cutoff del pretraining:** con L=512 il contesto del 2024-07-01 parte dal 2024-06-09
+  16:00. Ogni cutoff fino al 2024-07-22 (contesto dal 2024-06-30 16:00) contiene barre di input anteriori al
+  2024-07-01. Sono input, non target; nessun target è anteriore al 2024-07-01. È tra le minacce della specifica.
+- **Validità di un cutoff:**
+  - esistono e non sono anomale le 512 barre di contesto, le 24 barre target e la barra di uscita (open a T+24h);
+  - il conteggio usa solo i timestamp e l'elenco delle anomalie;
+  - vale per tutti i modelli, quindi i cutoff sono comuni.
 
-**Conseguenze scientifiche.** L'evidenza è "post-cutoff dichiarato", non indipendente. I campioni sono piccoli e
-INCONCLUSIVE è plausibile.
+## 4. Metrica primaria e criteri
 
-**Conseguenze computazionali.** Sviluppo 11,7 h GPU con A, circa 52 h con B.
+**Skill MAE contro il random walk a 24 h:** `skill = 1 − mean|e_K| / mean|e_RW|`.
+- Errori in unità di rendimento rispetto all'ancora.
+- Il punto Kronos è la mediana dei 128 percorsi (mediane con mediane).
 
-## 4. D6 — Cadenza dei cutoff (aperta)
+**Test.**
+- H0: skill ≤ 0 contro H1: skill > 0.
+- Diebold-Mariano unilaterale sul differenziale `d = |e_RW| − |e_K|`, con:
+  - HAC Newey-West (kernel di Bartlett, lag `floor(4(n/100)^(2/9))`: 4 per n=245, 5 per n=356);
+  - correzione Harvey-Leybourne-Newbold con h=1;
+  - t di Student con n−1 gradi di libertà.
+- **Il test verifica un miglioramento sopra zero.** La soglia pratica δ = 0,02 si applica alla stima puntuale,
+  non dentro il test.
 
-| Alternativa | Osservazioni | Sovrapposizione dei target | Costo |
-|---|---|---|---|
-| **A (raccomandata)** una al giorno alle 00:00 UTC | 243/245/356 | nessuna | 17–58 h GPU |
-| B quattro al giorno (00, 06, 12, 18) | ×4 | h=24 sovrapposto di 18 h, h=8 in parte | ×4 (68–232 h, oltre il tetto) |
-| C oraria | ×24 | forte a ogni h > 1 | impraticabile su una RTX 3060 |
-| D una al giorno a un'ora estratta con seed fisso | come A | nessuna | come A + tutto Timestral da ricalcolare |
-
-**Raccomandazione A.**
-- I target a 24 h non si sovrappongono.
-- I cutoff coincidono con l'archivio Timestral, che serve al confronto controllato D5 senza nuova inferenza salvo le
-  41 finestre senza revisione.
-- È l'ora di decisione di E05.
-- B e C aggiungono osservazioni molto correlate a h=24: il campione effettivo cresce molto meno del conteggio,
-  mentre il costo cresce di 4 o 24 volte.
-
-**Conseguenza.** Nulla si può dire sulle altre ore del giorno (minaccia dichiarata).
-
-## 5. D7 implementata: `amount` reale
-
-`load_research_market(dataset_id, include_amount=True)` funziona così:
-1. ammette il dataset con `load_market`, cioè guardie CP08 e checksum;
-2. rilegge gli stessi chunk elencati dal manifest ammesso, verificando che il suo `source_manifest_sha256` sia
-   quello ammesso;
-3. per ogni percorso applica la guardia `data/forward` e la regola di sicurezza dei percorsi del loader, e verifica
-   lo sha256 di ogni chunk (obbligatorio);
-4. aggiunge `quote_volume` come `amount` solo se timestamp e OHLCV riletti coincidono esattamente con il frame
-   ammesso.
-
-La cache del loader non viene modificata.
-
-| Prova | Esito |
-|---|---|
-| 6 test nuovi: successo, cache intatta, manifest diverso, chunk manomesso dopo l'ammissione, OHLCV diverso, righe diverse, `quote_volume` negativo, chunk nell'archivio forward | 49 passed in `tests/test_forecast_provider.py` |
-| Snapshot reale `BTCUSDT-1h-raw-v1` | 70 chunk verificati, 50.906 righe identiche al frame ammesso, `amount` finito e ≥ 0, 19 anomalie escluse |
-| Suite completa | §9 |
-
-## 6. Disegno dell'esperimento
-
-**Metrica primaria (una sola).** Skill MAE contro il random walk all'orizzonte di 24 h:
-`skill = 1 − mean|e_Kronos| / mean|e_RW|`.
-- Gli errori sono in unità di rendimento rispetto all'ancora.
-- Il punto Kronos è la **mediana** dei 128 percorsi.
-
-| Elemento | Scelta |
-|---|---|
-| Baseline primaria | random walk (ultimo close) |
-| Soglia di rilevanza pratica | δ = 0,02 (2% di MAE in meno) |
-| Test | Diebold-Mariano unilaterale, HAC Newey-West (lag `floor(4(n/100)^(2/9))`), correzione Harvey-Leybourne-Newbold |
-| Intervalli | stationary bootstrap, blocco medio 7 cutoff, B = 10.000, seed 20261127 |
-| α | 0,05; test primario unico, nessuna correzione |
-| Numerosità minima | sviluppo 200, validazione 200, conferma 300 cutoff validi comuni |
-
-**Selezione (solo sviluppo).**
-- Candidati: 12 configurazioni, cioè mini/small/base × L ∈ {128, 168, 256, 512}, modalità `ohlcv` con `amount`
-  reale, S = 128.
-- Vince la skill più alta a h=24. In caso di parità (differenza < 0,001) vince il modello più piccolo, poi il
-  lookback più corto.
-- `selection.json` è committato prima di generare qualunque previsione di validazione o conferma, insieme alla
-  stima della minima differenza rilevabile ricavata dal solo sviluppo.
-
-**Numero di campioni S = 128.**
-- L'errore standard Monte Carlo della mediana è circa 1,25 σ/√S, cioè circa 0,32 punti di rendimento a 24 h.
-- Questo rumore gonfia la MAE di Kronos di circa lo 0,6%: un bias contro Kronos, quindi conservativo.
-- Con S = 64 il bias sarebbe dell'1,2%, vicino alla soglia del 2%. S = 256 raddoppia il costo per guadagnare lo
-  0,3%.
-- Con S = 128 restano circa 6 percorsi in ciascuna coda del 5%.
-
-**Criteri di accettazione ed esiti.**
+**Intervalli.** Stationary bootstrap (blocco medio 7, B = 10.000, seed 20261127). Per ogni finestra si riportano il
+**limite inferiore** unilaterale al 95% e il **limite superiore** unilaterale al 95%, che insieme formano un intervallo
+bilaterale al 90%.
 
 | Esito | Regola |
 |---|---|
-| INVALID | violazione di integrità o protocollo: digest, pin, device, isolamento CP08, oltre l'1% di cutoff falliti in una finestra, previsioni di valutazione generate prima del commit della selezione |
-| CANDIDATE | validazione superata (skill ≥ 0,02 **e** p < 0,05) **e** conferma superata (skill > 0 **e** p < 0,05). Non autorizza paper o live trading |
-| REJECTED | validazione non superata **e** limite superiore unilaterale 95% della skill di validazione < 0,02: un miglioramento rilevante è escluso |
-| INCONCLUSIVE | campione insufficiente; oppure validazione non superata senza escludere un miglioramento rilevante; oppure validazione superata e conferma no |
+| CANDIDATE | validazione: p < 0,05 e skill ≥ 0,02; conferma: p < 0,05 e skill > 0 |
+| REJECTED | validazione non superata e limite superiore unilaterale 95% < 0,02 (miglioramento rilevante escluso) |
+| INCONCLUSIVE | campione sotto il minimo (200 / 300); skill non definita; validazione non superata senza escludere 0,02; validazione superata e conferma no |
+| INVALID | violazione di integrità; fallimenti della configurazione selezionata oltre l'1% dei cutoff validi; nessun candidato ammissibile; previsioni di valutazione prima del commit della selezione |
 
-Validazione e conferma sono valutate una volta ciascuna, sempre entrambe.
+CANDIDATE non autorizza paper o live trading.
 
-**Analisi secondarie preregistrate** (etichette proprie, non cambiano l'esito; correzione Holm per famiglia):
+**Casi degeneri dichiarati.**
+- MAE di riferimento nulla: skill non definita, finestra INCONCLUSIVE.
+- Varianza HAC nulla o a livello di arrotondamento (deviazione di lungo periodo ≤ 1e-9 · max|d|): test DEGENERATE
+  con p = 1.
+- Meno di 10 coppie: test non eseguito.
+- Repliche bootstrap con MAE di riferimento nulla: scartate e contate.
 
-| Famiglia | Contenuto | Test |
-|---|---|---|
-| S1 operativo (D5) | Kronos selezionato vs random walk, momentum (24 h), rendimenti empirici, Timestral × orizzonti 1/4/8/24 | 15 |
-| S2 = H2 | pinball contro i rendimenti empirici; copertura 80% in [0,75; 0,85] e 90% in [0,85; 0,95] → SUPPORTED / MIXED / NOT_SUPPORTED | 4 |
-| S3 = H3 | stesso modello, revisione, lookback, cutoff e seed: `ohlcv` vs `close_only` e `ohlc` vs `close_only` → OHLCV_BETTER / CLOSE_ONLY_BETTER / NO_DIFFERENCE | 2 |
-| S4 controllato (D5) | Kronos mini/small/base a L=168 vs Timestral L=168, MAE mediana contro mediana e pinball sui quantili comuni {0,1; 0,5; 0,9} | 24 |
-| Replica | configurazione congelata su ETHUSDT, stesse finestre → REPLICATED / NOT_REPLICATED / NOT_RUN | 1 |
+## 5. Selezione, popolazioni, fallimenti, molteplicità
 
-**Regole trasversali.**
-- **Cutoff comuni:** ogni confronto usa esattamente gli stessi cutoff. Un cutoff è valido se le 512 barre di
-  contesto (il lookback più lungo) e le 24 barre target esistono e non sono anomale.
-- **Mediane con mediane** per la MAE; random walk e momentum sono previsioni puntuali e restano tali.
-- **Quantili comuni** per la pinball: {0,1; 0,5; 0,9} con Timestral, tutti i 7 livelli tra Kronos e rendimenti
-  empirici.
-- **OHLC incoerenti:** target ed errori usano solo il close. La frequenza di barre campionate con geometria
-  incoerente è registrata e riassunta, senza correzioni. Un close non finito o non positivo rende la previsione
-  non valida.
-- **Errori dei provider:** il cutoff esce da tutti i confronti di quella finestra ed è elencato nel report. Oltre
-  l'1% dei cutoff di una finestra l'esito è INVALID. Nessuna imputazione, nessun nuovo seed.
-- **Rendimento rispetto all'ancora e rendimento negoziabile:**
-  - le metriche usano `r_anchor(h) = close(T+h−1)/close(T−1) − 1`;
-  - `r_trade(h) = open(T+h)/open(T) − 1` (ingresso al primo prezzo dopo la decisione, come in `decision_contract`)
-    è solo diagnostico;
-  - ogni affermazione sul trading richiede E07.
-- **Timestral (D8):**
-  - le finestre con revisione verificata vengono dall'archivio;
-  - le 41 finestre senza revisione (cutoff dal 2024-07-01) vengono ricalcolate in artefatti E06 separati;
-  - prima, il ricalcolo deve riprodurre 10 finestre bloccate del 2021 entro un errore relativo di 1e-5,
-    altrimenti si ricalcola tutto Timestral per non mescolare due pipeline;
-  - le revisioni non verificate non entrano mai in un confronto.
+**Selezione (solo sviluppo).**
+- Calcolo la skill a h=24 dei candidati ammissibili; `best` è la skill massima.
+- Il gruppo di parità comprende i candidati con skill ≥ `best − 0,001`. La tolleranza si misura dalla migliore
+  skill assoluta, quindi l'esito non dipende dall'ordine dei candidati. Test: con 0,1000 / 0,0992 / 0,0984 il terzo
+  resta fuori, anche se dista meno di 0,001 dal secondo.
+- Nel gruppo vince il modello più piccolo, poi il lookback più corto.
+- È ammissibile un candidato fallito su al massimo l'1% dei cutoff di sviluppo (2 su 243).
 
-**Analisi esplorative** (etichettate, mai criteri):
-- regimi definiti solo con dati precedenti al cutoff (terzili del rendimento a 30 giorni, volatilità a 30 giorni
-  sopra o sotto la mediana di sviluppo);
-- finestra retrospettiva contaminata 2021-02→2024-06;
-- errore per ora e per orizzonte;
-- media contro mediana dei percorsi;
-- `amount` approssimato contro `amount` reale.
+**Popolazioni preregistrate.**
 
-## 7. Contaminazione e altre minacce
+| Popolazione | Definizione |
+|---|---|
+| `data_valid` | cutoff validi per finestra, scritti in `populations.json` prima di ogni previsione; **denominatore fisso** dei tassi di fallimento |
+| primaria | `data_valid` ∩ cutoff con previsione valida della configurazione selezionata e del random walk; **congelata** in `primary_population.json` prima che giri qualunque provider secondario |
+| secondaria | popolazione primaria ∩ cutoff validi per tutti i provider di quel confronto; elencata per confronto in `report.json` |
 
-- **Pretraining.** Dati fino a giugno 2024, compresi Binance crypto e perpetual orari dal 2021-01-31 (paper,
-  Tabella 13). Le finestre partono tutte dopo, ma la separazione è dichiarata dagli autori e non verificabile. Solo
-  E06-P1 dà evidenza pulita.
-- **Scelta del checkpoint.** Il periodo di test del paper parte da luglio 2024 e comprende coppie spot Binance: i
-  pesi pubblicati possono essere stati scelti conoscendo quel periodo.
-- **Storico già osservato.** 2024-07→2026-10 è stato usato da E01–E05 e da S02 (Timestral su ogni finestra
-  giornaliera).
-- **Potenza bassa.** INCONCLUSIVE è probabile; la minima differenza rilevabile stimata sullo sviluppo lo rende
-  esplicito prima della validazione.
-- **Altri limiti.** Un'unica ora di cutoff, un solo asset primario, rumore Monte Carlo a sfavore di Kronos,
-  contesto troncato a ±5σ dal modello.
+**Esclusioni ammesse** (preregistrate):
+- cutoff non `data_valid`;
+- errore di contratto del provider;
+- OOM CUDA dopo un tentativo con cache svuotata.
 
-## 8. Budget su Sirio (RTX 3060, S = 128)
+Mai per grandezza dell'errore, regime o esito.
+
+**Fallimenti.**
+- La configurazione selezionata oltre l'1% dei `data_valid` (più di 2 su 245, più di 3 su 356) rende l'esito INVALID.
+- Un provider secondario oltre l'1% rende INVALID_SECONDARY i suoi confronti in quella finestra, senza toccare il
+  risultato primario.
+- Un fallimento è un record scritto una sola volta, mai rigenerato con un altro seed.
+
+**Molteplicità.**
+- Il test primario è unico per finestra, senza correzione.
+- Holm si applica **separatamente per finestra**: validazione e conferma non si mettono mai insieme.
+- Famiglie per finestra: S1 (15 test), S2 = H2 (4), S3 = H3 (2), S4 = D5 controllato (24).
+- Lo sviluppo serve solo alla selezione e non ha test.
+
+## 6. PRE-ETH (prerequisito obbligatorio, completato)
+
+```
+python -m crypto_decision_lab.cli sync --symbol ETHUSDT --start 2021-01-01T00:00:00Z --end 2026-10-23T16:00:00Z --output-dir data --mode audit
+python -m crypto_decision_lab.cli freeze --manifest data/manifests/ETHUSDT_1h_1609459200000_1792771200000.json --output-dir data --snapshot-dir data/snapshots/ETHUSDT-1h-raw-v1 --lookback 168 --horizon 24 --stride 24
+```
+
+| Voce | Valore |
+|---|---|
+| `source_manifest_sha256` | `e70242462af381ea24a3f326b0b2ceca2cfcf3576f22b64a30e0c90604e971dc` |
+| Righe | 50.906 / 50.920; le 14 ore mancanti sono le stesse di BTCUSDT; 5 close irregolari; 7 chunk in quarantena inclusi in sola lettura; `REQUIRES_REVIEW` come BTCUSDT |
+| Anomalie dal 2024 | nessuna (243 / 245 / 356 cutoff validi, come BTCUSDT) |
+| Catalogo | `ETHUSDT-1h-raw-v1`, ruolo `research`; ammissione e `amount` reale verificati (70 chunk) |
+| Identità | primo close 734,07; correlazione dei rendimenti con BTC 0,84; non identico a BTC |
+| Git | snapshot e 70 chunk citati tracciati come per BTCUSDT (convenzione S00A) |
+
+**Difetto trovato e corretto.** Su Windows `sync` scriveva nel manifest percorsi con `\`, che su Linux non si
+risolvono. Ora usa `as_posix()`; test `tests/test_sync.py::test_manifest_chunk_paths_are_posix_on_every_os`, che
+fallisce senza la correzione. Il manifest ETH è stato rigenerato dagli stessi chunk, senza nuovo download. Lo
+snapshot BTC non è toccato.
+
+## 7. Budget su Sirio (S = 128)
 
 | Fase | Ore GPU |
 |---|---|
-| Sviluppo, 12 candidati × 243 cutoff (173,5 s per cutoff) | 11,7 |
-| Configurazione selezionata su validazione + conferma (601) | da 0,15 (mini-128) a 10,5 (base-512) |
-| H3, due modalità in più | da 0,3 a 20,9 |
-| D5 controllato, tre modelli a L=168 | 4,5 |
-| Replica ETHUSDT | da 0,15 a 10,5 |
+| Sviluppo, 12 candidati × 243 cutoff | 11,7 |
+| Valutazione: selezionata, H3, D5 controllato, ETH | da 5 a 46 |
 | **Totale preregistrato** | **circa 17–58** (tetto 72) |
-| Retrospettiva esplorativa (1087 cutoff) | da 0,3 a 18,9 (tetto 20, per ultima) |
-| Timestral su CPU (41 + 10 finestre) | meno di 1 minuto |
+| Retrospettiva esplorativa | fino a 18,9 (tetto 20) |
 
-- Una fase che supera 1,5 volte la stima viene sospesa e riportata, senza cambiare il protocollo.
-- La VRAM allocata resta sotto 3,7 GB, ma la cache di PyTorch arriva a riservarne 11,7: il runner svuota la cache
-  tra le configurazioni e limita la frazione di memoria del processo.
-- Un eventuale server LLM va fermato o limitato dall'operatore durante il run.
+- Il runner svuota la cache CUDA tra un modello e l'altro e limita il processo al 75% della memoria GPU.
+- **L'agente non ferma il server LLM su Sirio:** lo decide l'operatore.
+- Timestral (ricalcolo e verifica) gira su CPU e richiede il pacchetto `timestral` nel venv di esecuzione.
 
-## 9. Regressione dopo D7
+## 8. Runner CP-E06.4
 
-`python -m pytest -q -p no:cacheprovider` (core, Windows, Python 3.14.0) dopo D7: **695 passed, 3 skipped** in 832 s (689 di CP-E06.2 + 6 nuovi su `quote_volume`; i 3 skipped girano nel venv `kronos`, dove `tests/test_kronos_provider.py` e `tests/test_kronos_runtime.py` danno 18 passed). Nessuna regressione.
+```
+python -m crypto_decision_lab.kronos_experiment status   --spec config/experiments/E06-kronos-zero-shot-v1.json
+python -m crypto_decision_lab.kronos_experiment develop  --spec config/experiments/E06-kronos-zero-shot-v1.json
+# copiare data/experiments/E06-kronos-zero-shot-v1/selection.json in reports/e06/selection.json e committarlo
+python -m crypto_decision_lab.kronos_experiment evaluate --spec config/experiments/E06-kronos-zero-shot-v1.json
+```
 
-## 10. Prerequisiti alla preregistrazione
+**Protezioni** (tutte coperte da test sintetici):
 
-1. Decisioni D4 e D6 del coordinatore.
-2. PRE-ETH: snapshot `ETHUSDT-1h-raw-v1` costruito, controllato, catalogato, sha256 nella specifica.
-3. PRE-RUNNER: runner CP-E06.4 committato con test sintetici; commit registrato.
-4. Revisione indipendente della bozza (raccomandata).
-5. Il coordinatore porta `status` a `PREREGISTERED` e registra sha256 (LF) e commit del runner nel backlog.
+| Protezione | Comportamento |
+|---|---|
+| Stato della specifica | ogni fase tranne `status` rifiuta una specifica non PREREGISTERED **prima** di leggere dati o creare directory |
+| Digest | `preregistration.json` fissa sha256 LF della specifica e commit del runner; una specifica modificata dopo l'avvio è rifiutata |
+| Manifest | ogni dataset deve avere il `source_manifest_sha256` di `run_config`; `amount` reale obbligatorio |
+| Ordine delle fasi | `evaluate` richiede `selection.json` con lo stesso digest, committato in Git e senza modifiche locali; prima di questa verifica nessuna previsione di valutazione |
+| Popolazioni | `populations.json` prima delle previsioni; popolazione primaria congelata prima dei provider secondari (verificato dall'ordine degli eventi nel log) |
+| Target | uniti alle previsioni solo dopo che tutte le previsioni della fase sono scritte |
+| Ripresa | record scritti una sola volta; alla ripresa sono verificati e riusati. Un'interruzione simulata più la ripresa danno gli stessi campioni, al bit, di un run ininterrotto. Campioni senza record JSON (scrittura interrotta) vengono rimossi e rigenerati |
+| Integrità | un record manomesso ferma il run e non viene sovrascritto; `report.json` e `manifest.json` (sha256 di ogni artefatto) sono scritti una volta |
+| CP08 | dati solo da `load_research_market`; output dentro `data/forward` rifiutato |
+| GPU | un modello alla volta, cache svuotata, frazione di memoria 0,75 |
+
+**Artefatti** (in `data/experiments/E06-kronos-zero-shot-v1`, ignorata da Git):
+- `preregistration.json`, `populations.json`, `selection.json`, `timestral_check.json`;
+- `forecasts/<dataset>/<finestra>/<config>/<cutoff>.json|.npy`;
+- `primary_population.json` e `replication_population.json`;
+- `predictions.parquet`, `report.json`, `metrics.json`, `calibration.json`, `statistical_tests.json`,
+  `manifest.json`, `run-log.jsonl`.
+
+`metrics.json`, `calibration.json` e `statistical_tests.json` sono estratti di `report.json`, ciascuno con il
+digest del report. Il benchmark del runtime è in `reports/e06/runtime_benchmark-*.json` (CP-E06.1).
+
+## 9. Test
+
+| File | Contenuto | Esito |
+|---|---|---|
+| `tests/test_forecast_metrics.py` | t di Student e beta incompleta (contro scipy), normale inversa, MAE e skill con denominatore nullo, pinball, CRPS, coverage, Brier, PIT, HAC (lag 0, autocorrelazione), DM (miglioramento, direzione, varianza nulla o costante, campione insufficiente, serie autocorrelate, errore di primo tipo vicino al nominale), bootstrap (riproducibilità, blocchi, limiti, indefinito), Holm, MDE | 22 passed |
+| `tests/test_kronos_experiment.py` | guardie (DRAFT, specifica reale, forward, selezione non committata o modificata, specifica cambiata, manifest), validità ed embargo, seed, regola di parità indipendente dall'ordine, esiti, finestre degeneri, coerenza `run_config`/prosa, conteggi reali dai soli timestamp, protocollo completo sintetico, ripresa, record corrotto, file orfani, fallimenti primari e secondari, rerun senza ricalcolo | 26 passed |
+| Suite completa | regressione | §10 |
+
+## 10. Regressione
+
+`python -m pytest -q -p no:cacheprovider -rs`: **744 passed, 3 skipped (core, Windows, Python 3.14.0, 900 s; i 3 skipped sono i test col modello reale, verdi nel venv kronos: 39 passed, 1 skipped per scipy assente)**. Nessuna regressione.
+
+## 11. Per la preregistrazione
+
+1. Revisione indipendente (`docs/REVIEWER-PROMPT-E06-PRE.md`) e risoluzione dei rilievi bloccanti.
+2. Il coordinatore porta `status` a `PREREGISTERED`, registra sha256 (LF) della specifica e commit del runner nella
+   riga E06 del backlog.
+3. Su Sirio: venv con `timestral` alla revisione bloccata e PyTorch CUDA (già presente in `~/e06-bench`).
