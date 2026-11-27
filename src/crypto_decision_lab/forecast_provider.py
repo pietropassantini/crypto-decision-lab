@@ -493,10 +493,62 @@ class ResearchMarket:
     provenance: dict[str, Any]
 
 
+AMOUNT_SOURCE_COLUMN = "quote_volume"  # Binance quote-asset volume (USDT) = Kronos "amount"
+
+
+def _verified_quote_volume(market: Any) -> tuple[pd.Series, dict[str, Any]]:
+    """Read ``quote_volume`` from the same chunks ``load_market`` admitted (D7, option B).
+
+    Same manifest (its ``source_manifest_sha256`` must equal the admitted one), every
+    chunk path checked by the CP08 guard and the loader's path-safety rule, every
+    chunk sha256 verified (mandatory), and the OHLCV re-read from those bytes must be
+    identical to the admitted frame row by row.  Otherwise: hard failure.
+    """
+    from .dashboard.data_loader import _safe_chunk_path, digest_file, read_table
+    from .forward_isolation import guard_research_path
+
+    if market.source_manifest_path is None:
+        raise ForecastContractError(f"{market.dataset_id}: no snapshot manifest, quote_volume cannot be verified")
+    raw = json.loads(Path(market.source_manifest_path).read_text(encoding="utf-8"))
+    if raw.get("source_manifest_sha256") != market.source_manifest_sha256:
+        raise ForecastContractError(f"{market.dataset_id}: manifest differs from the admitted snapshot")
+    frames = []
+    for chunk in raw.get("chunks") or []:
+        path = guard_research_path(_safe_chunk_path(Path(market.data_root), chunk["file"]),
+                                   purpose=f"quote_volume of {market.dataset_id}")
+        expected = chunk.get("sha256")
+        if not expected or digest_file(path) != expected:
+            raise ForecastContractError(f"{market.dataset_id}: chunk {chunk['file']} sha256 differs from the manifest")
+        frames.append(read_table(path, columns=["timestamp", *REQUIRED_COLUMNS, AMOUNT_SOURCE_COLUMN]))
+    if not frames:
+        raise ForecastContractError(f"{market.dataset_id}: manifest lists no chunks")
+    data = pd.concat(frames, ignore_index=True)
+    data.index = pd.DatetimeIndex(pd.to_datetime(data.pop("timestamp"), utc=True))
+    data = data.sort_index(kind="stable")
+    if data.index.has_duplicates:
+        raise ForecastContractError(f"{market.dataset_id}: duplicate timestamps while reading quote_volume")
+    admitted = market.frame
+    if not data.index.equals(admitted.index):
+        raise ForecastContractError(f"{market.dataset_id}: quote_volume rows do not match the admitted frame")
+    for column in REQUIRED_COLUMNS:
+        if not np.array_equal(data[column].to_numpy(dtype=np.float64), admitted[column].to_numpy(dtype=np.float64)):
+            raise ForecastContractError(f"{market.dataset_id}: {column} re-read from the chunks differs from the "
+                                        "admitted frame")
+    amount = data[AMOUNT_SOURCE_COLUMN].astype(np.float64)
+    if not np.isfinite(amount.to_numpy()).all() or (amount < 0).any():
+        raise ForecastContractError(f"{market.dataset_id}: invalid quote_volume values")
+    return amount, {"amount_source": f"{AMOUNT_SOURCE_COLUMN} (verified chunks)",
+                    "amount_chunks_verified": len(frames)}
+
+
 def load_research_market(dataset_id: str, *, catalog_path: str | Path | None = None,
-                         repo_root: str | Path = ".") -> ResearchMarket:
+                         repo_root: str | Path = ".", include_amount: bool = True) -> ResearchMarket:
     """The only E06 entry point to market data: catalog admission (role, forward path,
-    provenance and alias guards of CP08) and the checksum-verifying loader."""
+    provenance and alias guards of CP08) and the checksum-verifying loader.
+
+    With ``include_amount`` the frame gains ``amount`` = the real ``quote_volume`` of the
+    same verified chunks (:func:`_verified_quote_volume`); the admitted OHLCV is unchanged.
+    """
     from .dataset_catalog import DEFAULT_CATALOG_PATH, Catalog, load_market
 
     root = Path(repo_root)
@@ -504,10 +556,15 @@ def load_research_market(dataset_id: str, *, catalog_path: str | Path | None = N
     market = load_market(Catalog.load(path), dataset_id, repo_root=root)
     excluded = frozenset(pd.Timestamp(int(a["timestamp_ms"]), unit="ms", tz="UTC")
                          for a in market.source_anomalies if "timestamp_ms" in a)
-    return ResearchMarket(frame=market.frame, excluded=excluded, provenance={
-        "dataset_id": market.dataset_id, "source_manifest_sha256": market.source_manifest_sha256,
-        "anomalies": len(market.source_anomalies), "missing_hours": len(market.missing_hours),
-        "amount_column": "amount" in market.frame.columns})
+    frame = market.frame.copy()  # the loader caches its frame: never mutate it
+    provenance = {"dataset_id": market.dataset_id, "source_manifest_sha256": market.source_manifest_sha256,
+                  "anomalies": len(market.source_anomalies), "missing_hours": len(market.missing_hours),
+                  "amount_source": "absent"}
+    if include_amount:
+        amount, extra = _verified_quote_volume(market)
+        frame["amount"] = amount.to_numpy()
+        provenance.update(extra)
+    return ResearchMarket(frame=frame, excluded=excluded, provenance=provenance)
 
 
 __all__ = [

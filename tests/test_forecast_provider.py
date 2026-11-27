@@ -274,3 +274,120 @@ def test_research_entry_pointing_into_the_forward_archive_is_refused(tmp_path):
                                               "kind": "snapshot", "role": "research"}]}))
     with pytest.raises(CatalogAdmissionError):
         fp.load_research_market("alias", catalog_path=catalog, repo_root=tmp_path)
+
+
+# ----------------------------------------------------------------- D7: verified quote_volume as amount
+
+def _snapshot_repo(root: Path, *, quote=None) -> Path:
+    import hashlib
+
+    rows = 72
+    index = pd.date_range("2030-03-01", periods=rows, freq="h", tz="UTC")
+    open_ = 100 + np.arange(rows, dtype=float)
+    chunk = pd.DataFrame({"timestamp": index, "open": open_, "high": open_ + 1, "low": open_ - 1,
+                          "close": open_ + 0.5, "volume": np.full(rows, 5.0),
+                          "quote_volume": np.full(rows, 512.5) if quote is None else quote})
+    path = root / "data" / "chunks" / "TEST" / "c1.parquet"
+    path.parent.mkdir(parents=True)
+    chunk.to_parquet(path, index=False)
+    snap = root / "data" / "snapshots" / "TESTUSDT-1h-raw-v1"
+    snap.mkdir(parents=True)
+    (snap / "raw-manifest.json").write_text(json.dumps({
+        "dataset_id": "TESTUSDT-1h-raw-v1", "source_manifest_sha256": "a" * 64,
+        "chunks": [{"file": "chunks/TEST/c1.parquet", "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}],
+        "anomalies": []}))
+    (root / "config").mkdir()
+    (root / "config" / "dataset-catalog.json").write_text(json.dumps({
+        "schema_version": "cdl.s02.catalog.v1", "reserved_dataset_ids": ["BTCUSDT-1h-forward-v1"],
+        "sources": [{"dataset_id": "TESTUSDT-1h-raw-v1", "path": "data/snapshots/TESTUSDT-1h-raw-v1",
+                     "kind": "snapshot", "role": "research"}]}))
+    return root
+
+
+def test_amount_is_the_real_quote_volume_of_the_admitted_chunks(tmp_path):
+    root = _snapshot_repo(tmp_path)
+    market = fp.load_research_market("TESTUSDT-1h-raw-v1", repo_root=root)
+    assert np.all(market.frame["amount"] == 512.5)
+    assert market.provenance["amount_source"] == "quote_volume (verified chunks)"
+    assert market.provenance["amount_chunks_verified"] == 1
+    plain = fp.load_research_market("TESTUSDT-1h-raw-v1", repo_root=root, include_amount=False)
+    assert "amount" not in plain.frame and plain.provenance["amount_source"] == "absent"
+    cutoff = market.frame.index[60]
+    ctx = fp.prepare_context(market.frame, request(cutoff=cutoff, lookback=48))
+    assert ctx.amount_source == "column"
+
+
+def test_loader_cache_is_not_mutated(tmp_path):
+    from crypto_decision_lab.dashboard.data_loader import load_market_data
+
+    root = _snapshot_repo(tmp_path)
+    fp.load_research_market("TESTUSDT-1h-raw-v1", repo_root=root)
+    cached = load_market_data(root / "data", root / "data" / "snapshots" / "TESTUSDT-1h-raw-v1")
+    assert "amount" not in cached.frame.columns
+
+
+def _fake_market(root: Path, **overrides):
+    from types import SimpleNamespace
+
+    from crypto_decision_lab.dashboard.data_loader import load_market_data
+
+    real = load_market_data(root / "data", root / "data" / "snapshots" / "TESTUSDT-1h-raw-v1")
+    fields = dict(dataset_id=real.dataset_id, frame=real.frame.copy(), data_root=real.data_root,
+                  source_manifest_path=real.source_manifest_path, source_manifest_sha256=real.source_manifest_sha256)
+    fields.update(overrides)
+    return SimpleNamespace(**fields)
+
+
+def test_quote_volume_verification_failures(tmp_path):
+    root = _snapshot_repo(tmp_path)
+    with pytest.raises(fp.ForecastContractError, match="no snapshot manifest"):
+        fp._verified_quote_volume(_fake_market(root, source_manifest_path=None))
+    with pytest.raises(fp.ForecastContractError, match="differs from the admitted snapshot"):
+        fp._verified_quote_volume(_fake_market(root, source_manifest_sha256="b" * 64))
+    shifted = _fake_market(root)
+    shifted.frame.iloc[5, shifted.frame.columns.get_loc("close")] += 0.25
+    with pytest.raises(fp.ForecastContractError, match="close re-read"):
+        fp._verified_quote_volume(shifted)
+    fewer = _fake_market(root)
+    fewer.frame = fewer.frame.iloc[1:]
+    with pytest.raises(fp.ForecastContractError, match="rows do not match"):
+        fp._verified_quote_volume(fewer)
+    chunk = root / "data" / "chunks" / "TEST" / "c1.parquet"
+    tampered = pd.read_parquet(chunk)
+    tampered.loc[0, "quote_volume"] = 1.0
+    market = _fake_market(root)  # admitted before the tampering
+    tampered.to_parquet(chunk, index=False)
+    with pytest.raises(fp.ForecastContractError, match="sha256 differs"):
+        fp._verified_quote_volume(market)
+
+
+def test_invalid_quote_volume_is_refused(tmp_path):
+    root = _snapshot_repo(tmp_path, quote=np.r_[np.full(71, 1.0), -1.0])
+    with pytest.raises(fp.ForecastContractError, match="invalid quote_volume"):
+        fp.load_research_market("TESTUSDT-1h-raw-v1", repo_root=root)
+
+
+def test_quote_volume_chunks_in_the_forward_archive_are_refused(tmp_path):
+    from crypto_decision_lab.forward_isolation import ForwardIsolationViolation
+
+    root = _snapshot_repo(tmp_path)
+    market = _fake_market(root)
+    raw = json.loads(Path(market.source_manifest_path).read_text())
+    forward = root / "data" / "forward" / "BTCUSDT-1h-forward-v1" / "c1.parquet"
+    forward.parent.mkdir(parents=True)
+    forward.write_bytes((root / "data" / "chunks" / "TEST" / "c1.parquet").read_bytes())
+    raw["chunks"][0]["file"] = "forward/BTCUSDT-1h-forward-v1/c1.parquet"
+    Path(market.source_manifest_path).write_text(json.dumps(raw))
+    with pytest.raises(ForwardIsolationViolation):
+        fp._verified_quote_volume(market)
+
+
+@pytest.mark.skipif(not (REPO / "data" / "snapshots" / "BTCUSDT-1h-raw-v1" / "raw-manifest.json").is_file(),
+                    reason="research snapshot not present")
+def test_real_snapshot_quote_volume():
+    market = fp.load_research_market("BTCUSDT-1h-raw-v1", repo_root=REPO)
+    assert market.provenance["amount_chunks_verified"] == 70
+    assert market.provenance["source_manifest_sha256"].startswith("75663276")
+    amount = market.frame["amount"]
+    assert amount.notna().all() and (amount >= 0).all() and len(amount) == 50906
+    assert len(market.excluded) == 19
