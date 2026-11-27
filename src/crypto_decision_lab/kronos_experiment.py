@@ -1,29 +1,37 @@
 """E06 CP-E06.4: runner of the preregistered Kronos zero-shot experiment.
 
-Phases (``python -m crypto_decision_lab.kronos_experiment develop|evaluate|status --spec ...``):
+CLI: ``python -m crypto_decision_lab.kronos_experiment status|register|develop|evaluate|authorize-budget``.
 
-``develop``
-    spec must be PREREGISTERED (checked before any data is read); ``preregistration.json``
-    pins the spec sha256 (LF) and the runner commit; ``populations.json`` fixes the
-    data-valid cutoffs of every window from timestamps and anomalies only; random walk and
-    the 12 Kronos candidates are forecast on DEVELOPMENT cutoffs only; then targets are
-    joined, the preregistered selection rule is applied and ``selection.json`` is written
-    once.  It must be copied to ``reports/e06/selection.json`` and committed.
-``evaluate``
-    refuses unless ``selection.json`` exists, matches the spec digest and is committed in
-    Git unchanged.  For validation and confirmation: the primary providers (selected
-    configuration and random walk) run first and the primary population is frozen in
-    ``primary_population.json`` before any secondary provider runs; then the secondary
-    providers; then targets are joined and ``metrics.json``, ``statistical_tests.json``,
-    ``calibration.json``, ``predictions.parquet``, ``report.json`` and ``manifest.json``
-    are written.
+Admission (R56, R57)
+    A production run needs a PREREGISTERED spec AND the official register
+    ``reports/e06/REGISTER.json``, committed in Git without local changes, whose
+    ``spec_sha256``, ``experiment_id`` and ``executable_sha256`` (digest of the runner's
+    executable source files, LF-normalised) match the spec bytes read once and the code
+    being run.  ``preregistration.json`` locks spec digest, executable digest and runtime
+    identity (Python, NumPy, pandas, torch, CUDA, device, GPU) at the first start; any
+    later start with different values is refused before forecasting.  Synthetic tests use
+    :meth:`Experiment.fixture`, which is not reachable from the CLI and only accepts
+    markets flagged ``fixture``.
 
-Every forecast is a write-once record (``forecast_provider.result_to_record``) with its
-samples in a sidecar ``.npy`` verified by digest.  Re-running a phase verifies and reuses
-existing records (resume after interruption); a corrupted record stops the run and is
-never overwritten.  Failures are write-once records with their cause; nothing is retried
-with another seed or imputed.  Providers come from a factory so that synthetic tests can
-exercise the full protocol without torch, Kronos or real data.
+Phases
+    ``develop``: preflight (pins, dependencies, Timestral check, GPU snapshot), fixed
+    data-valid populations, random walk and the 12 candidates on development only, then
+    the preregistered selection; ``selection.json`` is written once and must be committed.
+    ``evaluate``: refuses unless that selection is committed unchanged; primary providers
+    first and the primary population frozen before any secondary provider; then the
+    secondary providers and the ETHUSDT replication; targets joined only at the end.
+
+Integrity (R58, R59)
+    Every forecast or failure is a write-once envelope bound to its dataset, window,
+    configuration, cutoff, request and expected provider identity; reuse and scoring
+    verify the binding, the record digest, the sample digest and the context digest.
+    Final artifacts are published in order and sealed by ``COMPLETE.json`` written last;
+    an unfinished finalisation is discarded and rebuilt from the records.
+
+Budget (R61)
+    ``budget.json`` accumulates provider time per stage; a stage above
+    ``pause_factor x estimate`` (plus authorised extra time) or the total above the cap
+    pauses the run.  Only ``authorize-budget`` (coordinator) lifts a pause.
 """
 from __future__ import annotations
 
@@ -36,6 +44,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 from typing import Any, Callable, Iterable
 
 import numpy as np
@@ -51,42 +60,133 @@ from .forecast_provider import (
     prepare_context,
     result_from_record,
     result_to_record,
-    sha256_array,
     sha256_json,
+    verify_record,
 )
 from .forward_isolation import guard_research_output
 
 SPEC_SCHEMA = "cdl.e06.experiment.v1"
-EXPERIMENT_ID = "E06-kronos-zero-shot-v1"
+REGISTER_SCHEMA = "cdl.e06.register.v1"
+STORED_SCHEMA = "cdl.e06.stored.v1"
 REPORT_SCHEMA = "cdl.e06.report.v1"
+EXPERIMENT_ID = "E06-kronos-zero-shot-v1"
 WINDOWS = ("development", "validation", "confirmation")
 EVAL_WINDOWS = ("validation", "confirmation")
 HOUR_NS = 3_600_000_000_000
 DEFAULT_OUTPUT = Path("data/experiments/E06-kronos-zero-shot-v1")
 COMMITTED_SELECTION = Path("reports/e06/selection.json")
+REGISTER_PATH = Path("reports/e06/REGISTER.json")
+PACKAGE_DIR = Path(__file__).resolve().parent
+EXECUTABLE_FILES = ("kronos_experiment.py", "forecast_provider.py", "forecast_metrics.py", "forecast_baselines.py",
+                    "kronos_provider.py", "kronos_runtime.py", "timestral_provider.py", "dataset_catalog.py",
+                    "forward_isolation.py", "sync.py", "dashboard/data_loader.py")
+FINAL_ARTIFACTS = ("predictions.parquet", "report.json", "metrics.json", "calibration.json", "statistical_tests.json",
+                   "manifest.json", "COMPLETE.json")
 
 
 class ExperimentGuardError(RuntimeError):
-    """The protocol forbids this action (status, digest, order of phases, integrity)."""
+    """The protocol forbids this action (admission, digest, phase order, integrity)."""
 
 
-# =========================================================================== spec
+class BudgetPause(ExperimentGuardError):
+    """A stage or the total exceeded its preregistered budget: paused for the coordinator."""
+
+
+# =========================================================================== spec, register, lock
+
+def _lf_sha(data: bytes) -> str:
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+
 
 def spec_sha256(path: str | Path) -> str:
-    return hashlib.sha256(Path(path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    return _lf_sha(Path(path).read_bytes())
 
 
 def load_spec(path: str | Path, *, require_preregistered: bool = True) -> tuple[dict, str]:
-    """Read the spec; refuse anything but PREREGISTERED before any data is touched."""
-    spec = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    """Read the spec bytes ONCE; JSON and LF digest both come from them (R56)."""
+    raw = Path(path).read_bytes()
+    spec = json.loads(raw.decode("utf-8-sig"))
     if spec.get("schema_version") != SPEC_SCHEMA:
         raise ExperimentGuardError(f"unsupported spec schema {spec.get('schema_version')!r}")
     if require_preregistered and spec.get("status") != "PREREGISTERED":
         raise ExperimentGuardError(f"spec status is {spec.get('status')!r}: only a PREREGISTERED spec can run")
     if "run_config" not in spec:
         raise ExperimentGuardError("spec has no run_config")
-    return spec, spec_sha256(path)
+    return spec, _lf_sha(raw)
 
+
+def executable_digest() -> dict:
+    """sha256 (LF) of every source file that executes the protocol, and of the set (R57)."""
+    files = {}
+    for rel in EXECUTABLE_FILES:
+        path = PACKAGE_DIR / rel
+        if not path.is_file():
+            raise ExperimentGuardError(f"executable file missing: {path}")
+        files[rel] = _lf_sha(path.read_bytes())
+    return {"files": files, "sha256": sha256_json(files)}
+
+
+def _git(root: Path, *args: str, text: bool = True):
+    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=text)
+
+
+def git_head(repo_root: Path) -> str | None:
+    try:
+        return _git(repo_root, "rev-parse", "HEAD").stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def assert_committed_unchanged(repo_root: Path, relpath: Path, expected: dict | None = None) -> tuple[str, dict]:
+    """``relpath`` must be tracked and clean; returns (last commit, committed JSON)."""
+    rel = relpath.as_posix()
+    try:
+        _git(repo_root, "ls-files", "--error-unmatch", rel)
+        dirty = _git(repo_root, "status", "--porcelain", "--", rel).stdout.strip()
+        committed = json.loads(_git(repo_root, "show", f"HEAD:{rel}").stdout)
+        commit = _git(repo_root, "log", "-1", "--format=%H", "--", rel).stdout.strip()
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+        raise ExperimentGuardError(f"{rel} is not committed in Git") from exc
+    if dirty:
+        raise ExperimentGuardError(f"{rel} has local changes: {dirty}")
+    if expected is not None and committed != expected:
+        raise ExperimentGuardError(f"{rel}: committed content differs from the expected one")
+    return commit, committed
+
+
+def resolve_in_repo(repo_root: Path, path: str | Path) -> Path:
+    """Relative paths are relative to the repository root, never to the working directory."""
+    p = Path(path)
+    return (p if p.is_absolute() else Path(repo_root) / p).resolve()
+
+
+def build_register(spec_path: str | Path, *, approved_by: str, repo_root: Path) -> dict:
+    """Register template written by the coordinator's command; committing it is the approval."""
+    root = Path(repo_root).resolve()
+    full = resolve_in_repo(root, spec_path)
+    spec, sha = load_spec(full)
+    return {"schema_version": REGISTER_SCHEMA, "experiment_id": spec.get("experiment_id"), "status": "PREREGISTERED",
+            "spec_path": full.relative_to(root).as_posix(), "spec_sha256": sha,
+            "executable_sha256": executable_digest()["sha256"], "runner_commit": git_head(repo_root),
+            "approved_by": approved_by, "registered_utc": datetime.now(timezone.utc).isoformat()}
+
+
+def verify_register(repo_root: Path, register_path: Path, spec: dict, spec_sha: str, spec_path: Path) -> dict:
+    commit, reg = assert_committed_unchanged(repo_root, register_path)
+    problems = []
+    for key, expected in (("schema_version", REGISTER_SCHEMA), ("status", "PREREGISTERED"),
+                          ("experiment_id", spec.get("experiment_id")), ("spec_sha256", spec_sha),
+                          ("executable_sha256", executable_digest()["sha256"])):
+        if reg.get(key) != expected:
+            problems.append(f"{key}: register {reg.get(key)!r} != run {expected!r}")
+    if Path(reg.get("spec_path", "")).as_posix() != spec_path.as_posix():
+        problems.append(f"spec_path: register {reg.get('spec_path')!r} != run {spec_path.as_posix()!r}")
+    if problems:
+        raise ExperimentGuardError("official register does not authorise this run: " + "; ".join(problems))
+    return {**reg, "register_commit": commit}
+
+
+# =========================================================================== run config
 
 @dataclass(frozen=True)
 class Window:
@@ -129,6 +229,9 @@ def run_config(spec: dict) -> RunConfig:
     lookbacks = list(rc["kronos"]["lookbacks"]) + [rc["baselines"]["lookback"], rc["timestral"]["lookback"]]
     if max(lookbacks) > rc["max_lookback"]:
         raise ExperimentGuardError("a lookback exceeds max_lookback")
+    for key in ("budget", "replication"):
+        if key not in rc:
+            raise ExperimentGuardError(f"run_config has no {key}")
     return RunConfig(rc, wins)
 
 
@@ -138,18 +241,25 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
 def _write_json_new(path: Path, payload: Any) -> None:
     """Write a new file atomically; refuse to overwrite."""
     if path.exists():
         raise ExperimentGuardError(f"refusing to overwrite {path}")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    os.replace(tmp, path)
+    _atomic_write_bytes(path, (json.dumps(payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
 
 
 def _read_json(path: Path) -> Any:
-    return json.loads(path.read_text(encoding="utf-8"))
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ExperimentGuardError(f"corrupted JSON {path}") from exc
 
 
 def _sha_file(path: Path) -> str:
@@ -172,49 +282,20 @@ def _check_sealed(payload: dict, what: str) -> dict:
     return payload
 
 
-def git_head(repo_root: Path) -> str | None:
-    try:
-        return subprocess.run(["git", "-C", str(repo_root), "rev-parse", "HEAD"], check=True, capture_output=True,
-                              text=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        return None
-
-
-def assert_committed_unchanged(repo_root: Path, relpath: Path, expected: dict) -> str:
-    """``relpath`` must be tracked, without local changes, and equal (as JSON) to ``expected``."""
-    root, rel = str(repo_root), relpath.as_posix()
-    try:
-        subprocess.run(["git", "-C", root, "ls-files", "--error-unmatch", rel], check=True, capture_output=True)
-        dirty = subprocess.run(["git", "-C", root, "status", "--porcelain", "--", rel], check=True,
-                               capture_output=True, text=True).stdout.strip()
-        committed = subprocess.run(["git", "-C", root, "show", f"HEAD:{rel}"], check=True, capture_output=True,
-                                   text=True).stdout
-        commit = subprocess.run(["git", "-C", root, "log", "-1", "--format=%H", "--", rel], check=True,
-                                capture_output=True, text=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError) as exc:
-        raise ExperimentGuardError(f"{rel} is not committed in Git: commit selection.json before evaluate") from exc
-    if dirty:
-        raise ExperimentGuardError(f"{rel} has local changes: {dirty}")
-    if json.loads(committed) != expected:
-        raise ExperimentGuardError(f"{rel} committed content differs from the run's selection.json")
-    return commit
-
-
 # =========================================================================== populations
 
 def data_valid_cutoffs(frame_index: pd.DatetimeIndex, excluded: Iterable[pd.Timestamp], window: Window, *,
                        max_lookback: int, steps: int, hour: int = 0, spacing_hours: int = 24) -> list[pd.Timestamp]:
     """Cutoffs of ``window`` whose context, targets and exit bar are real and normal.
 
-    Membership (embargo): ``start <= T`` and ``T + steps h <= end``.  Uses timestamps only.
+    Membership (embargo, no target overlap): ``start <= T`` and ``T + steps h <= end``.  Timestamps only.
     """
     present = set(frame_index.asi8.tolist())
     bad = {pd.Timestamp(t).value for t in excluded}
     first = window.start.normalize() + pd.Timedelta(hours=hour)
     if first < window.start:
         first += pd.Timedelta(hours=spacing_hours)
-    out = []
-    t = first
+    out, t = [], first
     while t + pd.Timedelta(hours=steps) <= window.end:
         needed = range(t.value - max_lookback * HOUR_NS, t.value + (steps + 1) * HOUR_NS, HOUR_NS)
         if all(v in present and v not in bad for v in needed):
@@ -256,37 +337,96 @@ def baseline_configs(rc: RunConfig) -> dict[str, Config]:
 
 
 class ProviderFactory:
-    """Builds providers lazily; one Kronos model loaded at a time (released between models)."""
+    """Production providers: one Kronos model loaded at a time; pins verified at preflight."""
 
     def __init__(self, rc: RunConfig, *, repo_root: Path):
         self.rc, self.repo_root = rc, repo_root
         self._loaded_key, self._loaded = None, None
         self._timestral: dict[str, Any] = {}
+        self._memory_fraction_set = False
 
+    # --- identity and preflight (R57, R61)
+    def runtime_identity(self) -> dict:
+        from . import kronos_runtime as kr
+
+        return kr.runtime_identity(self.rc.kronos["device"])
+
+    def gpu_snapshot(self) -> dict | None:
+        from . import kronos_runtime as kr
+
+        return kr.gpu_snapshot()
+
+    def preflight(self, models: list[str]) -> dict:
+        from . import kronos_runtime as kr
+        from .timestral_provider import TIMESTRAL_REVISION
+
+        checkout = kr.verify_checkout(self.repo_root / kr.DEFAULT_KRONOS_ROOT)
+        weights = {}
+        for model in models:
+            spec = kr.MODELS[model]
+            for repo in (spec.model_repo, spec.tokenizer_repo):
+                weights[repo] = kr.verify_weight_dir(repo, kr._resolve_weights(repo, offline=True))
+        try:
+            import timestral  # noqa: F401  (needed for the D8 recompute)
+        except ImportError as exc:
+            raise ExperimentGuardError("preflight: package 'timestral' is not installed (D8 recompute)") from exc
+        self.timestral_archive()  # verifies the archive pins
+        return {"kronos": checkout, "weights": weights, "timestral_revision": TIMESTRAL_REVISION}
+
+    def expected_provider(self, config: Config) -> dict:
+        """Fields a record of ``config`` must carry (R59)."""
+        from . import kronos_runtime as kr
+        from .timestral_provider import TIMESTRAL_MODEL, TIMESTRAL_REVISION
+
+        k, b = self.rc.kronos, self.rc["baselines"]
+        if config.kind == "kronos":
+            spec = kr.MODELS[config.model]
+            return {"provider.provider_id": "kronos", "provider.model_key": config.model,
+                    "provider.model_id": spec.model_repo, "provider.model_revision": kr.WEIGHTS[spec.model_repo]["revision"],
+                    "provider.tokenizer_id": spec.tokenizer_repo,
+                    "provider.tokenizer_revision": kr.WEIGHTS[spec.tokenizer_repo]["revision"],
+                    "provider.kronos_commit": kr.KRONOS_COMMIT, "sampling.sample_count": int(k["sample_count"]),
+                    "sampling.T": float(k["T"]), "sampling.top_k": int(k["top_k"]), "sampling.top_p": float(k["top_p"]),
+                    "diagnostics.input_mode": config.input_mode,
+                    "diagnostics.amount_source": "data" if config.input_mode == "ohlcv" else "zero"}
+        if config.kind == "timestral":
+            return {"provider.provider_id": "timestral", "provider.model_id": TIMESTRAL_MODEL,
+                    "provider.model_revision": TIMESTRAL_REVISION, "provider.mode": ("archive", "live")}
+        ids = {"random_walk": "last_close", "momentum": "log_drift_extrapolation",
+               "empirical_returns": "context_empirical_h_step_returns"}
+        return {"provider.provider_id": config.kind, "provider.model_id": ids[config.kind]}
+
+    # --- providers
     def _kronos_loaded(self, model: str):
         if self._loaded_key != model:
             self.release()
             from . import kronos_runtime as kr
 
             k = self.rc.kronos
-            if str(k["device"]).startswith("cuda"):
+            if str(k["device"]).startswith("cuda") and not self._memory_fraction_set:
                 import torch
 
                 torch.cuda.set_per_process_memory_fraction(float(k["per_process_memory_fraction"]))
+                self._memory_fraction_set = True
             self._loaded = kr.load_kronos(model, device=k["device"], kronos_root=self.repo_root / kr.DEFAULT_KRONOS_ROOT)
             self._loaded_key = model
         return self._loaded
 
-    def release(self) -> None:
-        if self._loaded is not None:
-            self._loaded, self._loaded_key = None, None
-            try:
-                import torch
+    def _empty_cache(self) -> None:
+        try:
+            import torch
 
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
-            except ImportError:
-                pass
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except ImportError:
+            pass
+
+    def after_configuration(self) -> None:
+        self._empty_cache()  # between configurations (R61)
+
+    def release(self) -> None:
+        self._loaded, self._loaded_key = None, None
+        self._empty_cache()
 
     def provider(self, config: Config):
         from .forecast_baselines import EmpiricalReturnProvider, MomentumProvider, RandomWalkProvider
@@ -323,123 +463,176 @@ class ProviderFactory:
         return self._timestral["live"]
 
 
-# =========================================================================== record store
+def _get_path(record: dict, dotted: str):
+    head, _, tail = dotted.partition(".")
+    return (record.get(head) or {}).get(tail)
+
+
+def check_provider_identity(record: dict, expected: dict, what: str) -> None:
+    for key, value in expected.items():
+        got = _get_path(record, key)
+        ok = got in value if isinstance(value, tuple) else got == value
+        if not ok:
+            raise ExperimentGuardError(f"{what}: {key} is {got!r}, expected {value!r}")
+
+
+# =========================================================================== record store (R59)
+
+def binding_for(dataset_id: str, window: str, config: Config, cutoff: pd.Timestamp, rc: RunConfig, symbol: str) -> dict:
+    return {"dataset_id": dataset_id, "window": window, "config_id": config.config_id, "kind": config.kind,
+            "model": config.model, "input_mode": config.input_mode, "cutoff": pd.Timestamp(cutoff).isoformat(),
+            "symbol": symbol, "lookback": config.lookback, "horizon": int(rc["forecast_steps"]),
+            "seed": seed_for(cutoff), "quantile_levels": [float(q) for q in rc["quantile_levels"]]}
+
 
 class RecordStore:
-    """Write-once forecast and failure records: ``<root>/<scope>/<config_id>/<cutoff>.json`` (+ ``.npy``)."""
+    """Write-once envelopes ``<root>/<dataset>/<window>/<config_id>/<cutoff>.json`` (+ ``.npy``)."""
 
     def __init__(self, root: Path):
         self.root = root
 
-    def _paths(self, scope: str, config_id: str, cutoff: pd.Timestamp) -> tuple[Path, Path]:
-        base = self.root / scope / config_id / _cutoff_key(cutoff)
+    def _paths(self, b: dict) -> tuple[Path, Path]:
+        base = self.root / b["dataset_id"] / b["window"] / b["config_id"] / _cutoff_key(pd.Timestamp(b["cutoff"]))
         return base.with_suffix(".json"), base.with_suffix(".npy")
 
-    def get(self, scope: str, config_id: str, cutoff: pd.Timestamp) -> dict | None:
-        """Verified record or None; a corrupted record raises (never overwritten)."""
-        rec_path, npy = self._paths(scope, config_id, cutoff)
+    def get(self, b: dict, expected_provider: dict) -> dict | None:
+        """Verified envelope bound to ``b`` or None; anything inconsistent raises (never overwritten)."""
+        rec_path, npy = self._paths(b)
         if not rec_path.exists():
-            # The JSON record is the commit marker: samples without it are an interrupted write, not a
-            # forecast. They are removed and regenerated (same seed, bit-identical on the same device).
-            for leftover in (npy, npy.with_name(npy.stem + ".tmp.npy"), rec_path.with_suffix(".json.tmp")):
+            # The JSON envelope is the commit marker: samples without it are an interrupted write.
+            for leftover in (npy, npy.with_name(npy.name + ".tmp"), rec_path.with_name(rec_path.name + ".tmp")):
                 if leftover.exists():
                     leftover.unlink()
             return None
-        try:
-            record = _read_json(rec_path)
-        except json.JSONDecodeError as exc:
-            raise ExperimentGuardError(f"corrupted record {rec_path}") from exc
-        if record.get("status") == "FAILED":
-            return _check_sealed(record, str(rec_path))
+        env = _check_sealed(_read_json(rec_path), str(rec_path))
+        if env.get("schema_version") != STORED_SCHEMA or env.get("binding") != b:
+            raise ExperimentGuardError(f"{rec_path}: record is bound to {env.get('binding')}, not to {b}")
+        if "failure" in env:
+            return env
+        record = env.get("record") or {}
         samples = None
         if record.get("samples_sha256") is not None:
             if not npy.exists():
-                raise ExperimentGuardError(f"record {rec_path} references missing samples {npy}")
+                raise ExperimentGuardError(f"{rec_path} references missing samples {npy}")
             samples = np.load(npy, allow_pickle=False)
         try:
-            from .forecast_provider import verify_record
-
             verify_record(record, samples=samples)
         except ForecastContractError as exc:
             raise ExperimentGuardError(f"corrupted record {rec_path}: {exc}") from exc
-        return record
+        req = record.get("request") or {}
+        for key in ("symbol", "lookback", "horizon", "seed", "quantile_levels"):
+            if req.get(key) != b[key]:
+                raise ExperimentGuardError(f"{rec_path}: request {key} {req.get(key)!r} != binding {b[key]!r}")
+        if pd.Timestamp(req.get("cutoff")) != pd.Timestamp(b["cutoff"]):
+            raise ExperimentGuardError(f"{rec_path}: request cutoff differs from the binding")
+        check_provider_identity(record, expected_provider, str(rec_path))
+        return env
 
-    def load_result(self, scope: str, config_id: str, cutoff: pd.Timestamp):
-        rec_path, npy = self._paths(scope, config_id, cutoff)
-        record = self.get(scope, config_id, cutoff)
-        if record is None or record.get("status") == "FAILED":
-            return None
-        samples = np.load(npy, allow_pickle=False) if record.get("samples_sha256") else None
-        return result_from_record(record, samples=samples)
+    def load_result(self, b: dict, expected_provider: dict):
+        env = self.get(b, expected_provider)
+        if env is None or "failure" in env:
+            return None, env
+        _, npy = self._paths(b)
+        samples = np.load(npy, allow_pickle=False) if env["record"].get("samples_sha256") else None
+        return result_from_record(env["record"], samples=samples), env
 
-    def put_result(self, scope: str, config_id: str, cutoff: pd.Timestamp, result) -> dict:
-        rec_path, npy = self._paths(scope, config_id, cutoff)
-        if rec_path.exists() or npy.exists():
+    def put_result(self, b: dict, result) -> dict:
+        rec_path, npy = self._paths(b)
+        if rec_path.exists():
             raise ExperimentGuardError(f"refusing to overwrite {rec_path}")
-        rec_path.parent.mkdir(parents=True, exist_ok=True)
         record = result_to_record(result)
         if result.samples is not None:
-            tmp = npy.with_name(npy.stem + ".tmp.npy")
-            np.save(tmp, np.asarray(result.samples, dtype=np.float64), allow_pickle=False)
+            npy.parent.mkdir(parents=True, exist_ok=True)
+            tmp = npy.with_name(npy.name + ".tmp")
+            with tmp.open("wb") as handle:
+                np.save(handle, np.asarray(result.samples, dtype=np.float64), allow_pickle=False)
             os.replace(tmp, npy)
-        _write_json_new(rec_path, record)
-        return record
+        env = _sealed({"schema_version": STORED_SCHEMA, "binding": b, "record": record})
+        _write_json_new(rec_path, env)
+        return env
 
-    def put_failure(self, scope: str, config_id: str, cutoff: pd.Timestamp, cause: str, detail: str) -> dict:
-        rec_path, _ = self._paths(scope, config_id, cutoff)
-        record = _sealed({"status": "FAILED", "config_id": config_id, "cutoff": pd.Timestamp(cutoff).isoformat(),
-                          "cause": cause, "detail": detail[:2000], "written_at_utc": _now()})
-        _write_json_new(rec_path, record)
-        return record
+    def put_failure(self, b: dict, cause: str, detail: str) -> dict:
+        rec_path, _ = self._paths(b)
+        env = _sealed({"schema_version": STORED_SCHEMA, "binding": b,
+                       "failure": {"cause": cause, "detail": detail[:2000], "written_at_utc": _now()}})
+        _write_json_new(rec_path, env)
+        return env
 
 
 def _is_oom(exc: BaseException) -> bool:
     return "out of memory" in str(exc).lower() or type(exc).__name__ == "OutOfMemoryError"
 
 
-def run_forecasts(store: RecordStore, scope: str, config: Config, provider_fn: Callable[[], Any],
-                  market: ResearchMarket, cutoffs: list[pd.Timestamp], rc: RunConfig, symbol: str,
-                  log: Callable[[dict], None]) -> dict:
-    """Forecast every cutoff not yet recorded; returns counts.  Unexpected exceptions stop the run."""
-    done = reused = failed = 0
-    provider = None
-    for cutoff in cutoffs:
-        if store.get(scope, config.config_id, cutoff) is not None:
-            reused += 1
-            continue
-        if provider is None:
-            provider = provider_fn()
-        req = ForecastRequest(symbol=symbol, cutoff=cutoff, lookback=config.lookback, horizon=int(rc["forecast_steps"]),
-                              seed=seed_for(cutoff), quantile_levels=tuple(rc["quantile_levels"]))
-        attempt = 0
-        while True:
-            try:
-                ctx = prepare_context(market.frame, req, excluded=market.excluded)
-                result = provider.forecast(ctx)
-                store.put_result(scope, config.config_id, cutoff, result)
-                done += 1
-                break
-            except ForecastContractError as exc:
-                store.put_failure(scope, config.config_id, cutoff, "contract_error", repr(exc))
-                failed += 1
-                break
-            except RuntimeError as exc:
-                if not _is_oom(exc):
-                    raise
-                attempt += 1
-                try:
-                    import torch
+# =========================================================================== budget (R61)
 
-                    torch.cuda.empty_cache()
-                except ImportError:
-                    pass
-                if attempt > 1:
-                    store.put_failure(scope, config.config_id, cutoff, "cuda_oom", repr(exc))
-                    failed += 1
-                    break
-    summary = {"scope": scope, "config_id": config.config_id, "new": done, "reused": reused, "failed_new": failed}
-    log({"event": "forecasts", **summary})
-    return summary
+class Budget:
+    """Persistent provider-time ledger (``budget.json``); mutable state, not evidence."""
+
+    def __init__(self, path: Path, rc: RunConfig, log: Callable[[dict], None]):
+        self.path, self.rc, self.log = path, rc, log
+        self.state = _read_json(path) if path.exists() else {"stages": {}, "authorizations": []}
+
+    def _save(self) -> None:
+        _atomic_write_bytes(self.path, (json.dumps(self.state, indent=2) + "\n").encode("utf-8"))
+
+    def estimate(self, config: Config, n: int) -> float:
+        b = self.rc["budget"]
+        if config.kind == "kronos":
+            key = f"{config.model}-L{config.lookback}"
+            if key not in b["seconds_per_forecast"]:
+                raise ExperimentGuardError(f"budget: no benchmark for {key}")
+            return float(b["seconds_per_forecast"][key]) * n
+        if config.kind == "timestral":
+            return float(b["timestral_seconds_per_forecast"]) * n
+        return 0.0
+
+    def open_stage(self, stage: str, estimate_s: float) -> None:
+        st = self.state["stages"].setdefault(stage, {"estimate_s": 0.0, "elapsed_s": 0.0, "extra_s": 0.0,
+                                                     "paused": False})
+        st["estimate_s"] = max(float(st["estimate_s"]), float(estimate_s))
+        self._save()
+        self.check(stage)
+
+    def _limit(self, stage: str) -> float:
+        st = self.state["stages"][stage]
+        b = self.rc["budget"]
+        return float(b["pause_factor"]) * st["estimate_s"] + float(b["min_stage_allowance_s"]) + st["extra_s"]
+
+    def total(self) -> float:
+        return sum(s["elapsed_s"] for s in self.state["stages"].values())
+
+    def check(self, stage: str) -> None:
+        st = self.state["stages"][stage]
+        cap = float(self.rc["budget"]["cap_hours"]) * 3600 + sum(a.get("extra_total_s", 0.0)
+                                                                   for a in self.state["authorizations"])
+        reason = None
+        if st["elapsed_s"] > self._limit(stage):
+            reason = f"stage {stage}: {st['elapsed_s']:.0f} s > limit {self._limit(stage):.0f} s"
+        elif self.total() > cap:
+            reason = f"total provider time {self.total():.0f} s > cap {cap:.0f} s"
+        if reason:
+            st["paused"] = True
+            self._save()
+            self.log({"event": "budget_pause", "stage": stage, "reason": reason})
+            raise BudgetPause(f"budget pause ({reason}); the coordinator must run authorize-budget to resume")
+        if st["paused"]:
+            st["paused"] = False
+            self._save()
+
+    def add(self, stage: str, seconds: float) -> None:
+        self.state["stages"][stage]["elapsed_s"] += float(seconds)
+        self._save()
+        self.check(stage)
+
+    def authorize(self, stage: str, extra_hours: float, by: str, reason: str) -> None:
+        if not by or not reason:
+            raise ExperimentGuardError("authorize-budget needs --by and --reason")
+        st = self.state["stages"].setdefault(stage, {"estimate_s": 0.0, "elapsed_s": 0.0, "extra_s": 0.0,
+                                                     "paused": False})
+        st["extra_s"] += float(extra_hours) * 3600
+        self.state["authorizations"].append({"stage": stage, "extra_hours": extra_hours, "extra_total_s":
+                                             float(extra_hours) * 3600, "by": by, "reason": reason, "at": _now()})
+        self._save()
 
 
 # =========================================================================== targets and scoring
@@ -452,85 +645,41 @@ def targets(frame: pd.DataFrame, cutoff: pd.Timestamp, steps: int) -> dict:
         raise ExperimentGuardError(f"target bars missing at cutoff {cutoff} (cutoff should not be data_valid)")
     anchor = float(rows["close"].iloc[0])
     closes = rows["close"].iloc[1:steps + 1].to_numpy(dtype=np.float64)
-    opens = rows["open"].iloc[1:].to_numpy(dtype=np.float64)  # open(T) .. open(T+steps h)
-    return {"anchor": anchor, "close": closes, "r_anchor": closes / anchor - 1.0,
-            "r_trade": opens[1:] / opens[0] - 1.0}
+    opens = rows["open"].iloc[1:].to_numpy(dtype=np.float64)  # open(T) .. open(T + steps h)
+    return {"anchor": anchor, "close": closes, "r_anchor": closes / anchor - 1.0, "r_trade": opens[1:] / opens[0] - 1.0}
+
+
+def context_returns(frame: pd.DataFrame, cutoff: pd.Timestamp, lookback: int, h: int) -> np.ndarray:
+    """Overlapping h-hour simple returns inside the ``lookback`` bars before the cutoff."""
+    close = frame["close"].reindex(pd.date_range(cutoff - pd.Timedelta(hours=lookback), periods=lookback,
+                                                 freq="h")).to_numpy(dtype=np.float64)
+    if np.isnan(close).any():
+        raise ExperimentGuardError(f"context bars missing at {cutoff}")
+    return close[h:] / close[:-h] - 1.0
 
 
 @dataclass
 class Scored:
     cutoffs: list[pd.Timestamp]
-    point_return: dict[int, np.ndarray]            # horizon -> forecast return vs anchor
+    anchors: np.ndarray
+    point_return: dict[int, np.ndarray]
     actual_return: dict[int, np.ndarray]
     trade_return: dict[int, np.ndarray]
-    quantile_return: dict[int, np.ndarray] | None  # horizon -> [N, Q]
+    quantile_return: dict[int, np.ndarray] | None
     levels: tuple[float, ...]
-    samples_return: dict[int, np.ndarray] | None = None  # horizon -> [N, S]
+    samples_return: dict[int, np.ndarray] | None = None
     diagnostics: list[dict] = field(default_factory=list)
+    digests: list[dict] = field(default_factory=list)
 
     def errors(self, h: int) -> np.ndarray:
         return self.point_return[h] - self.actual_return[h]
-
-
-def score(store: RecordStore, scope: str, config: Config, cutoffs: list[pd.Timestamp], frame: pd.DataFrame,
-          rc: RunConfig, *, with_samples: bool = False) -> Scored:
-    """Join targets to the stored forecasts of ``cutoffs`` (all must be valid forecasts)."""
-    H = rc["horizons"]
-    steps = int(rc["forecast_steps"])
-    pts = {h: [] for h in H}
-    act = {h: [] for h in H}
-    trd = {h: [] for h in H}
-    qs = {h: [] for h in H}
-    smp = {h: [] for h in H}
-    levels: tuple[float, ...] = ()
-    diags = []
-    for cutoff in cutoffs:
-        res = store.load_result(scope, config.config_id, cutoff)
-        if res is None:
-            raise ExperimentGuardError(f"{config.config_id}: no valid forecast at {cutoff} in the scored population")
-        tg = targets(frame, cutoff, steps)
-        if not np.isclose(tg["anchor"], res.anchor_price, rtol=0, atol=1e-9 * tg["anchor"]):
-            raise ExperimentGuardError(f"{config.config_id}: anchor mismatch at {cutoff}")
-        if res.quantiles is not None and 0.5 in res.quantile_levels:
-            point = res.quantiles[list(res.quantile_levels).index(0.5)]  # median vs median
-        else:
-            point = res.point
-        levels = tuple(res.quantile_levels)
-        for h in H:
-            pts[h].append(point[h - 1] / res.anchor_price - 1.0)
-            act[h].append(tg["r_anchor"][h - 1])
-            trd[h].append(tg["r_trade"][h - 1])
-            if res.quantiles is not None:
-                qs[h].append(res.quantiles[:, h - 1] / res.anchor_price - 1.0)
-            if with_samples and res.samples is not None:
-                smp[h].append(res.sample_close()[:, h - 1] / res.anchor_price - 1.0)
-        diags.append({"cutoff": cutoff.isoformat(), **{k: v for k, v in res.diagnostics.items()
-                                                      if isinstance(v, (int, float, str, bool))}})
-    has_q = all(len(qs[h]) == len(cutoffs) for h in H) and len(cutoffs) > 0
-    has_s = with_samples and all(len(smp[h]) == len(cutoffs) for h in H) and len(cutoffs) > 0
-    return Scored(list(cutoffs), {h: np.asarray(pts[h]) for h in H}, {h: np.asarray(act[h]) for h in H},
-                  {h: np.asarray(trd[h]) for h in H}, {h: np.asarray(qs[h]) for h in H} if has_q else None,
-                  levels, {h: np.asarray(smp[h]) for h in H} if has_s else None, diags)
-
-
-def valid_cutoffs_of(store: RecordStore, scope: str, config: Config, cutoffs: list[pd.Timestamp]) -> tuple[list, list]:
-    ok, failed = [], []
-    for c in cutoffs:
-        rec = store.get(scope, config.config_id, c)
-        if rec is None:
-            raise ExperimentGuardError(f"{config.config_id}: forecast missing at {c} (phase not complete)")
-        (failed if rec.get("status") == "FAILED" else ok).append(c)
-    return ok, failed
 
 
 # =========================================================================== selection and outcome rules
 
 def select_configuration(skills: dict[str, float | None], meta: dict[str, tuple[str, int]], *, tolerance: float,
                          model_order: list[str]) -> tuple[str, dict]:
-    """Preregistered rule: tied set = skill >= best - tolerance; smallest model, then shortest lookback.
-
-    Order-independent: the result depends only on the (skill, model, lookback) values.
-    """
+    """Tied set = skill >= best - tolerance; then smallest model, then shortest lookback. Order-independent."""
     defined = {c: s for c, s in skills.items() if s is not None}
     if not defined:
         raise ExperimentGuardError("no eligible candidate with a defined development skill")
@@ -542,13 +691,11 @@ def select_configuration(skills: dict[str, float | None], meta: dict[str, tuple[
 
 def window_primary(errors_model: np.ndarray, errors_rw: np.ndarray, rc: RunConfig) -> dict:
     acc, boot = rc["acceptance"], rc["bootstrap"]
-    n = int(errors_model.size)
-    out: dict[str, Any] = {"n": n}
+    out: dict[str, Any] = {"n": int(errors_model.size)}
     try:
         out["skill"] = fm.mae_skill(errors_model, errors_rw)
-        dm = fm.diebold_mariano(np.abs(errors_rw), np.abs(errors_model), alternative="greater",
-                                min_n=int(acc["min_test_observations"]))
-        out["dm"] = dm.to_dict()
+        out["dm"] = fm.diebold_mariano(np.abs(errors_rw), np.abs(errors_model), alternative="greater",
+                                       min_n=int(acc["min_test_observations"])).to_dict()
         out["bounds"] = fm.bootstrap_skill_bounds(errors_model, errors_rw, mean_block=float(boot["mean_block"]),
                                                   reps=int(boot["reps"]), seed=int(boot["seed"]),
                                                   level=float(boot["level_one_sided"]))
@@ -579,35 +726,109 @@ def decide_outcome(val: dict, conf: dict, rc: RunConfig, *, integrity: list[str]
     return "INCONCLUSIVE", "validation not passed but a practically relevant improvement is not excluded"
 
 
+def replication_label(windows: dict[str, dict], rc: RunConfig) -> tuple[str, str]:
+    """R62: the replication follows the BTCUSDT minimums and failure budget."""
+    rep, alpha = rc["replication"], float(rc["acceptance"]["alpha"])
+    if any(w.get("failure_rate_exceeded") for w in windows.values()):
+        return "INVALID_SECONDARY", "a replication window exceeded the failure budget"
+    v, c = windows["validation"], windows["confirmation"]
+    if v["n"] < int(rep["minimum_sample"]["validation"]) or c["n"] < int(rep["minimum_sample"]["confirmation"]):
+        return "INCONCLUSIVE", "a replication window is below its minimum sample"
+    if c.get("skill") is None or not c.get("dm"):
+        return "INCONCLUSIVE", "replication skill undefined"
+    if c["skill"] > 0 and c["dm"]["p_value"] < alpha:
+        return "REPLICATED", "confirmation skill > 0 with p < alpha"
+    return "NOT_REPLICATED", "confirmation criterion not met"
+
+
+def family_keys(rc: RunConfig, selected: Config, base: dict[str, Config]) -> dict[str, list[str]]:
+    """R63: preregistered secondary families with a fixed number of hypotheses."""
+    H, h0, k = rc["horizons"], int(rc["primary_horizon"]), rc.kronos
+    refs = [base["random_walk"], base["momentum"], base["empirical_returns"], base["timestral"]]
+    s1 = [f"{r.config_id}@h{h}" for r in refs for h in H if not (r.kind == "random_walk" and h == h0)]
+    s2 = [f"pinball@h{h}" for h in H]
+    s3 = [f"{m}_vs_close_only@h{h0}" for m in ("ohlcv", "ohlc")]
+    s4 = [f"{m}_{metric}@h{h}" for m in k["models"] for h in H for metric in ("mae", "pinball")]
+    return {"S1": s1, "S2": s2, "S3": s3, "S4": s4}
+
+
+def apply_holm(tests: dict[str, dict], keys: list[str]) -> dict[str, dict]:
+    """Holm over the FIXED family: a missing or invalid test counts as p = 1 (never rejected)."""
+    full = {}
+    for key in keys:
+        t = tests.get(key)
+        if t is None:
+            full[key] = {"status": "NOT_RUN", "skill": None, "dm": {"p_value": 1.0, "status": "NOT_RUN"}}
+        else:
+            full[key] = t
+    adjusted = fm.holm({k: float(v["dm"].get("p_value", 1.0)) for k, v in full.items()})
+    for key, p in adjusted.items():
+        full[key]["p_holm"] = p
+    extra = sorted(set(tests) - set(keys))
+    if extra:
+        raise ExperimentGuardError(f"tests outside the preregistered family: {extra}")
+    return full
+
+
 # =========================================================================== the experiment
 
 class Experiment:
+    """Production entry point; synthetic tests use :meth:`fixture`."""
+
     def __init__(self, spec_path: str | Path, *, repo_root: str | Path = ".", output_dir: str | Path | None = None,
-                 market_loader: Callable[[str], ResearchMarket] | None = None,
-                 factory: Any = None, committed_selection: Path = COMMITTED_SELECTION) -> None:
+                 register_path: Path = REGISTER_PATH, committed_selection: Path = COMMITTED_SELECTION,
+                 _fixture: dict | None = None) -> None:
         self.repo_root = Path(repo_root).resolve()
-        # Guard 1: status, before anything else (no data read, no directory created).
-        self.spec, self.spec_sha = load_spec(spec_path, require_preregistered=True)
-        self.spec_path = Path(spec_path)
+        self.mode = "FIXTURE" if _fixture is not None else "PRODUCTION"
+        # Admission first: no data read, no directory created before these checks pass.
+        full_spec = resolve_in_repo(self.repo_root, spec_path)
+        self.spec, self.spec_sha = load_spec(full_spec, require_preregistered=True)
+        self.spec_path = full_spec
         self.rc = run_config(self.spec)
-        out = Path(output_dir) if output_dir is not None else self.repo_root / DEFAULT_OUTPUT
+        if _fixture is None:
+            try:
+                rel_spec = full_spec.relative_to(self.repo_root)
+            except ValueError as exc:
+                raise ExperimentGuardError(f"the spec must live inside the repository: {full_spec}") from exc
+            self.register = verify_register(self.repo_root, register_path, self.spec, self.spec_sha, rel_spec)
+            out = Path(output_dir) if output_dir is not None else self.repo_root / DEFAULT_OUTPUT
+            self._loader = lambda ds: load_research_market(ds, repo_root=self.repo_root, include_amount=True)
+            self.factory = ProviderFactory(self.rc, repo_root=self.repo_root)
+            self.clock = time.perf_counter
+        else:
+            if output_dir is None or Path(output_dir).resolve() == (self.repo_root / DEFAULT_OUTPUT).resolve():
+                raise ExperimentGuardError("fixture runs need an explicit output directory outside the production one")
+            self.register = {"mode": "FIXTURE"}
+            out = Path(output_dir)
+            self._loader, self.factory = _fixture["market_loader"], _fixture["factory"]
+            self.clock = _fixture.get("clock") or time.perf_counter
         self.out = guard_research_output(out, purpose="E06 output")
         self.store = RecordStore(self.out / "forecasts")
-        self._loader = market_loader or (lambda ds: load_research_market(ds, repo_root=self.repo_root,
-                                                                          include_amount=True))
-        self.factory = factory if factory is not None else ProviderFactory(self.rc, repo_root=self.repo_root)
         self.committed_selection = committed_selection
         self._markets: dict[str, ResearchMarket] = {}
+        self._ctx_digest: dict[tuple, str] = {}
+        self.budget: Budget | None = None
+
+    @classmethod
+    def fixture(cls, spec_path, *, output_dir, market_loader, factory, repo_root=".", clock=None,
+                committed_selection: Path = COMMITTED_SELECTION) -> "Experiment":
+        """Synthetic runs only: markets must be flagged ``fixture``; not reachable from the CLI."""
+        return cls(spec_path, repo_root=repo_root, output_dir=output_dir, committed_selection=committed_selection,
+                   _fixture={"market_loader": market_loader, "factory": factory, "clock": clock})
 
     # ------------------------------------------------------------------ infrastructure
     def log(self, event: dict) -> None:
         self.out.mkdir(parents=True, exist_ok=True)
         with (self.out / "run-log.jsonl").open("a", encoding="utf-8", newline="\n") as handle:
-            handle.write(canonical_json({"at": _now(), **event}) + "\n")
+            handle.write(canonical_json(_jsonable({"at": _now(), **event})) + "\n")
 
     def market(self, dataset_id: str) -> ResearchMarket:
         if dataset_id not in self._markets:
             m = self._loader(dataset_id)
+            if self.mode == "FIXTURE" and not m.provenance.get("fixture"):
+                raise ExperimentGuardError("fixture runs accept only synthetic markets flagged 'fixture'")
+            if self.mode == "PRODUCTION" and m.provenance.get("fixture"):
+                raise ExperimentGuardError("production run received a fixture market")
             expected = {self.rc["dataset_id"]: self.rc["source_manifest_sha256"],
                         self.rc["replication_dataset_id"]: self.rc["replication_source_manifest_sha256"]}.get(dataset_id)
             if expected is None or m.provenance.get("source_manifest_sha256") != expected:
@@ -619,20 +840,44 @@ class Experiment:
         return self._markets[dataset_id]
 
     def preregistration(self) -> dict:
+        """Lock spec, executable and runtime identity at the first start; refuse any change later (R57)."""
         path = self.out / "preregistration.json"
+        executable = executable_digest()
+        runtime = self.factory.runtime_identity()
         if path.exists():
             pre = _check_sealed(_read_json(path), str(path))
+            problems = []
             if pre["spec_sha256"] != self.spec_sha:
-                raise ExperimentGuardError(f"spec sha256 {self.spec_sha} differs from the preregistered "
-                                           f"{pre['spec_sha256']}: the spec changed after the run started")
+                problems.append(f"spec sha256 {self.spec_sha} != {pre['spec_sha256']} (the spec changed after the start)")
+            if pre["executable"]["sha256"] != executable["sha256"]:
+                changed = sorted(k for k in executable["files"] if executable["files"][k] != pre["executable"]["files"].get(k))
+                problems.append(f"executable code changed since the start: {changed}")
+            if pre["runtime"] != runtime:
+                problems.append(f"runtime identity changed: {pre['runtime']} -> {runtime}")
+            if pre["mode"] != self.mode:
+                problems.append(f"mode {pre['mode']} != {self.mode}")
+            if problems:
+                raise ExperimentGuardError("resumption refused: " + "; ".join(problems))
             return pre
         pre = _sealed({"schema_version": REPORT_SCHEMA, "experiment_id": self.spec.get("experiment_id"),
-                       "spec_path": self.spec_path.as_posix(), "spec_sha256": self.spec_sha,
-                       "runner_commit": git_head(self.repo_root), "created_utc": _now(),
-                       "python": sys.version.split()[0]})
+                       "mode": self.mode, "spec_path": self.spec_path.as_posix(), "spec_sha256": self.spec_sha,
+                       "register": self.register, "executable": executable, "runtime": runtime,
+                       "runner_commit_at_start": git_head(self.repo_root), "created_utc": _now()})
         _write_json_new(path, pre)
-        self.log({"event": "preregistration", "spec_sha256": self.spec_sha})
+        self.log({"event": "preregistration", "spec_sha256": self.spec_sha, "executable": executable["sha256"]})
         return pre
+
+    def _budget(self) -> Budget:
+        if self.budget is None:
+            self.budget = Budget(self.out / "budget.json", self.rc, self.log)
+        return self.budget
+
+    def preflight(self, phase: str, models: list[str]) -> dict:
+        """R61: pins, dependencies, Timestral check and GPU state before any forecast of the phase."""
+        info = self.factory.preflight(models)
+        self.log({"event": "preflight", "phase": phase, "info": info, "gpu": self.factory.gpu_snapshot()})
+        self.timestral_check()
+        return info
 
     def populations(self) -> dict:
         path = self.out / "populations.json"
@@ -658,95 +903,223 @@ class Experiment:
     def cutoffs(self, dataset_id: str, window: str) -> list[pd.Timestamp]:
         return [pd.Timestamp(c) for c in self.populations()["datasets"][dataset_id][window]]
 
-    def _run(self, scope: str, config: Config, dataset_id: str, window: str) -> dict:
-        symbol = self.rc["symbols"][dataset_id]
+    def _binding(self, ds: str, window: str, config: Config, cutoff: pd.Timestamp) -> dict:
+        return binding_for(ds, window, config, cutoff, self.rc, self.rc["symbols"][ds])
+
+    def _request(self, ds: str, config: Config, cutoff: pd.Timestamp) -> ForecastRequest:
+        return ForecastRequest(symbol=self.rc["symbols"][ds], cutoff=cutoff, lookback=config.lookback,
+                               horizon=int(self.rc["forecast_steps"]), seed=seed_for(cutoff),
+                               quantile_levels=tuple(self.rc["quantile_levels"]))
+
+    def _context_digest(self, ds: str, config: Config, cutoff: pd.Timestamp) -> str:
+        key = (ds, config.lookback, cutoff)
+        if key not in self._ctx_digest:
+            m = self.market(ds)
+            self._ctx_digest[key] = prepare_context(m.frame, self._request(ds, config, cutoff),
+                                                    excluded=m.excluded).input_sha256
+        return self._ctx_digest[key]
+
+    def _get(self, ds: str, window: str, config: Config, cutoff: pd.Timestamp) -> dict | None:
+        env = self.store.get(self._binding(ds, window, config, cutoff), self.factory.expected_provider(config))
+        if env is not None and "record" in env:
+            if env["record"]["input_sha256"] != self._context_digest(ds, config, cutoff):
+                raise ExperimentGuardError(f"{config.config_id} at {cutoff}: input_sha256 differs from the context "
+                                           "of the admitted data")
+        return env
+
+    # ------------------------------------------------------------------ forecasting
+    def run_forecasts(self, ds: str, window: str, config: Config, stage: str, provider_fn: Callable[[], Any]) -> dict:
+        """Forecast every cutoff not yet recorded. Unexpected exceptions stop the run (resume later)."""
+        done = reused = failed = 0
+        provider = None
+        budget = self._budget()
+        for cutoff in self.cutoffs(ds, window):
+            if self._get(ds, window, config, cutoff) is not None:
+                reused += 1
+                continue
+            if provider is None:
+                provider = provider_fn()
+            b = self._binding(ds, window, config, cutoff)
+            attempt = 0
+            while True:
+                started = self.clock()
+                try:
+                    m = self.market(ds)
+                    ctx = prepare_context(m.frame, self._request(ds, config, cutoff), excluded=m.excluded)
+                    result = provider.forecast(ctx)
+                except ForecastContractError as exc:
+                    self.store.put_failure(b, "contract_error", repr(exc))
+                    failed += 1
+                    budget.add(stage, self.clock() - started)
+                    break
+                except RuntimeError as exc:
+                    if not _is_oom(exc):
+                        raise
+                    attempt += 1
+                    self.factory.after_configuration()
+                    if attempt > 1:
+                        self.store.put_failure(b, "cuda_oom", repr(exc))
+                        failed += 1
+                        budget.add(stage, self.clock() - started)
+                        break
+                    continue
+                self.store.put_result(b, result)
+                done += 1
+                budget.add(stage, self.clock() - started)
+                break
+        if provider is not None:
+            self.factory.after_configuration()
+        summary = {"dataset_id": ds, "window": window, "scope": f"{ds}/{window}", "config_id": config.config_id,
+                   "new": done, "reused": reused, "failed_new": failed}
+        self.log({"event": "forecasts", **summary})
+        return summary
+
+    def _run(self, ds: str, window: str, config: Config, stage: str) -> dict:
         if config.kind == "timestral":
-            return self._run_timestral(scope, config, dataset_id, window)
-        return run_forecasts(self.store, scope, config, lambda: self.factory.provider(config), self.market(dataset_id),
-                             self.cutoffs(dataset_id, window), self.rc, symbol, self.log)
+            return self._run_timestral(ds, window, config, stage)
+        return self.run_forecasts(ds, window, config, stage, lambda: self.factory.provider(config))
+
+    def _open_stage(self, stage: str, plan: list[tuple[str, str, Config]]) -> None:
+        estimate = sum(self._budget().estimate(c, len(self.cutoffs(ds, w))) for ds, w, c in plan)
+        self._budget().open_stage(stage, estimate)
+        self.log({"event": "stage", "stage": stage, "estimate_s": estimate, "gpu": self.factory.gpu_snapshot()})
+
+    def valid_cutoffs_of(self, ds: str, window: str, config: Config, cutoffs: list[pd.Timestamp]) -> tuple[list, dict]:
+        ok, failed = [], {}
+        for c in cutoffs:
+            env = self._get(ds, window, config, c)
+            if env is None:
+                raise ExperimentGuardError(f"{config.config_id}: forecast missing at {c} (phase not complete)")
+            if "failure" in env:
+                failed[c.isoformat()] = env["failure"]["cause"]
+            else:
+                ok.append(c)
+        return ok, failed
+
+    def score(self, ds: str, window: str, config: Config, cutoffs: list[pd.Timestamp], *,
+              with_samples: bool = False) -> Scored:
+        """Join targets to the verified forecasts of ``cutoffs`` (all must be valid forecasts)."""
+        rc, frame = self.rc, self.market(ds).frame
+        H, steps = rc["horizons"], int(rc["forecast_steps"])
+        pts, act, trd, qs, smp = ({h: [] for h in H} for _ in range(5))
+        anchors, diags, digests = [], [], []
+        levels: tuple[float, ...] = ()
+        expected = self.factory.expected_provider(config)
+        for cutoff in cutoffs:
+            if self._get(ds, window, config, cutoff) is None:
+                raise ExperimentGuardError(f"{config.config_id}: no forecast at {cutoff}")
+            res, env = self.store.load_result(self._binding(ds, window, config, cutoff), expected)
+            if res is None:
+                raise ExperimentGuardError(f"{config.config_id}: no valid forecast at {cutoff} in the scored population")
+            tg = targets(frame, cutoff, steps)
+            if not np.isclose(tg["anchor"], res.anchor_price, rtol=0, atol=1e-9 * tg["anchor"]):
+                raise ExperimentGuardError(f"{config.config_id}: anchor mismatch at {cutoff}")
+            point = res.quantiles[list(res.quantile_levels).index(0.5)] \
+                if res.quantiles is not None and 0.5 in res.quantile_levels else res.point  # median vs median
+            levels = tuple(res.quantile_levels)
+            anchors.append(res.anchor_price)
+            for h in H:
+                pts[h].append(point[h - 1] / res.anchor_price - 1.0)
+                act[h].append(tg["r_anchor"][h - 1])
+                trd[h].append(tg["r_trade"][h - 1])
+                if res.quantiles is not None:
+                    qs[h].append(res.quantiles[:, h - 1] / res.anchor_price - 1.0)
+                if with_samples and res.samples is not None:
+                    smp[h].append(res.sample_close()[:, h - 1] / res.anchor_price - 1.0)
+            diags.append({k: v for k, v in res.diagnostics.items() if isinstance(v, (int, float, str, bool))})
+            digests.append({"record_sha256": env["record"]["record_sha256"],
+                            "samples_sha256": env["record"].get("samples_sha256")})
+        n = len(cutoffs)
+        has_q = n > 0 and all(len(qs[h]) == n for h in H)
+        has_s = with_samples and n > 0 and all(len(smp[h]) == n for h in H)
+        return Scored(list(cutoffs), np.asarray(anchors), {h: np.asarray(pts[h]) for h in H},
+                      {h: np.asarray(act[h]) for h in H}, {h: np.asarray(trd[h]) for h in H},
+                      {h: np.asarray(qs[h]) for h in H} if has_q else None, levels,
+                      {h: np.asarray(smp[h]) for h in H} if has_s else None, diags, digests)
 
     # ------------------------------------------------------------------ develop
     def develop(self) -> dict:
         self.preregistration()
         sel_path = self.out / "selection.json"
         if sel_path.exists():
-            return _check_sealed(_read_json(sel_path), str(sel_path))
+            sel = _check_sealed(_read_json(sel_path), str(sel_path))
+            if sel["spec_sha256"] != self.spec_sha:
+                raise ExperimentGuardError("selection.json belongs to a different spec")
+            return sel
+        self.preflight("develop", list(self.rc.kronos["models"]))
         ds = self.rc["dataset_id"]
         self.populations()
-        scope = f"{ds}/development"
         base = baseline_configs(self.rc)
         rw = base["random_walk"]
-        self._run(scope, rw, ds, "development")
         candidates = [kronos_config(m, L, self.rc.kronos["primary_input_mode"]) for m, L in self.rc.candidates()]
-        for cfg in candidates:  # grouped by model: each model is loaded once
-            self._run(scope, cfg, ds, "development")
-        self.factory_release()
+        self._open_stage("development", [(ds, "development", c) for c in [rw] + candidates])
+        self._run(ds, "development", rw, "development")
+        for cfg in candidates:  # grouped by model: each model loaded once
+            self._run(ds, "development", cfg, "development")
+        self.factory.release()
         cutoffs = self.cutoffs(ds, "development")
-        max_fail = int(np.floor(self.rc["acceptance"]["failure_rate_max"] * len(cutoffs)))
-        rw_ok, rw_failed = valid_cutoffs_of(self.store, scope, rw, cutoffs)
-        eligible, failures = [], {}
-        common = set(rw_ok)
+        max_fail = int(np.floor(float(self.rc["acceptance"]["failure_rate_max"]) * len(cutoffs)))
+        rw_ok, rw_failed = self.valid_cutoffs_of(ds, "development", rw, cutoffs)
+        eligible, failures, common = [], {}, set(rw_ok)
         for cfg in candidates:
-            ok, failed = valid_cutoffs_of(self.store, scope, cfg, cutoffs)
-            failures[cfg.config_id] = [c.isoformat() for c in failed]
+            ok, failed = self.valid_cutoffs_of(ds, "development", cfg, cutoffs)
+            failures[cfg.config_id] = failed
             if len(failed) <= max_fail:
                 eligible.append(cfg)
                 common &= set(ok)
         if not eligible:
             raise ExperimentGuardError("INVALID: no eligible candidate on development")
         population = sorted(common)
-        minimum = int(self.rc["acceptance"]["minimum_sample"]["development"])
         h = int(self.rc["primary_horizon"])
-        frame = self.market(ds).frame
-        rw_scored = score(self.store, scope, rw, population, frame, self.rc)
+        rw_sc = self.score(ds, "development", rw, population)
         skills, meta, table = {}, {}, {}
+        scored = {}
         for cfg in eligible:
-            sc = score(self.store, scope, cfg, population, frame, self.rc)
-            skills[cfg.config_id] = fm.mae_skill(sc.errors(h), rw_scored.errors(h)) if population else None
+            sc = self.score(ds, "development", cfg, population)
+            scored[cfg.config_id] = sc
+            skills[cfg.config_id] = fm.mae_skill(sc.errors(h), rw_sc.errors(h)) if population else None
             meta[cfg.config_id] = (cfg.model, cfg.lookback)
             table[cfg.config_id] = {"skill": skills[cfg.config_id], "mae": fm.mae(sc.errors(h)) if population else None,
-                                    "failures": len(failures[cfg.config_id])}
-        status, chosen, tie = "SELECTED", None, None
-        if len(population) < minimum:
+                                    "failures": failures[cfg.config_id]}
+        status, chosen, tie, mde = "SELECTED", None, None, None
+        if len(population) < int(self.rc["acceptance"]["minimum_sample"]["development"]):
             status = "INCONCLUSIVE_DEVELOPMENT_SAMPLE"
         else:
             chosen, tie = select_configuration(skills, meta, tolerance=float(self.rc["selection"]["tie_tolerance"]),
                                                model_order=list(self.rc["selection"]["model_order"]))
-        mde = None
-        if chosen is not None:
-            sc = score(self.store, scope, next(c for c in eligible if c.config_id == chosen), population, frame, self.rc)
-            d = np.abs(rw_scored.errors(h)) - np.abs(sc.errors(h))
-            mae_rw = fm.mae(rw_scored.errors(h))
+            d = np.abs(rw_sc.errors(h)) - np.abs(scored[chosen].errors(h))
             p = self.rc["power"]
-            mde = {w: fm.minimum_detectable_skill(d, mae_rw, len(self.cutoffs(ds, w)), alpha=float(p["alpha"]),
-                                                  power=float(p["power"])) for w in EVAL_WINDOWS}
+            mde = {w: fm.minimum_detectable_skill(d, fm.mae(rw_sc.errors(h)), len(self.cutoffs(ds, w)),
+                                                  alpha=float(p["alpha"]), power=float(p["power"])) for w in EVAL_WINDOWS}
+        rows = _rows(ds, "development", rw, rw_sc, set(population)) + \
+            [r for cfg in eligible for r in _rows(ds, "development", cfg, scored[cfg.config_id], set(population))]
+        dev_pred = self.out / "development_predictions.parquet"
+        if not dev_pred.exists():
+            _write_parquet(dev_pred, rows)
         selection = _sealed({
-            "schema_version": REPORT_SCHEMA, "spec_sha256": self.spec_sha, "status": status,
+            "schema_version": REPORT_SCHEMA, "mode": self.mode, "spec_sha256": self.spec_sha, "status": status,
             "selected": None if chosen is None else {"config_id": chosen, "model": meta[chosen][0],
                                                      "lookback": meta[chosen][1],
                                                      "input_mode": self.rc.kronos["primary_input_mode"]},
             "rule": self.spec["selection"]["rule"], "tie": tie, "primary_horizon": h,
-            "development_population": {"n": len(population), "data_valid": len(cutoffs),
-                                       "random_walk_failures": len(rw_failed)},
+            "development_population": {"n": len(population), "data_valid": len(cutoffs), "random_walk_failures": rw_failed},
             "candidates": table, "ineligible": sorted(c.config_id for c in candidates if c not in eligible),
-            "minimum_detectable_skill": mde, "created_utc": _now(),
-            "next": f"copy to {self.committed_selection.as_posix()} and commit before evaluate"})
+            "minimum_detectable_skill": mde, "development_predictions_sha256": _sha_file(dev_pred),
+            "created_utc": _now(), "next": f"copy to {self.committed_selection.as_posix()} and commit before evaluate"})
         _write_json_new(sel_path, selection)
-        self.log({"event": "selection", "status": status, "selected": chosen})
+        self.log({"event": "selection", "status": status, "selected": chosen, "gpu": self.factory.gpu_snapshot()})
         return selection
 
-    def factory_release(self) -> None:
-        if hasattr(self.factory, "release"):
-            self.factory.release()
-
-    # ------------------------------------------------------------------ timestral
+    # ------------------------------------------------------------------ timestral (D8)
     def timestral_check(self) -> dict:
         path = self.out / "timestral_check.json"
         if path.exists():
-            return _check_sealed(_read_json(path), str(path))
+            chk = _check_sealed(_read_json(path), str(path))
+            if chk["spec_sha256"] != self.spec_sha:
+                raise ExperimentGuardError("timestral_check.json belongs to a different spec")
+            return chk
         t = self.rc["timestral"]
-        archive = self.factory.timestral_archive()
-        live = self.factory.timestral_live()
+        archive, live = self.factory.timestral_archive(), self.factory.timestral_live()
         ds = self.rc["dataset_id"]
         market = self.market(ds)
         pinned = [c for c in archive.cutoffs() if c.year == int(t["check_year"])]
@@ -759,7 +1132,7 @@ class Experiment:
             try:
                 a = archive.forecast(ctx)
             except ForecastContractError:
-                continue  # unpinned or unavailable archive window: not a check window
+                continue  # unpinned archive window: not a check window
             b = live.forecast(ctx)
             diff = float(np.max(np.abs(b.quantiles - a.quantiles) / np.abs(a.quantiles)))
             rows.append({"cutoff": c.isoformat(), "max_rel_diff": diff})
@@ -771,7 +1144,7 @@ class Experiment:
         self.log({"event": "timestral_check", "mode": check["mode"]})
         return check
 
-    def _run_timestral(self, scope: str, config: Config, dataset_id: str, window: str) -> dict:
+    def _run_timestral(self, ds: str, window: str, config: Config, stage: str) -> dict:
         mode = self.timestral_check()["mode"]
         archive, live = self.factory.timestral_archive(), self.factory.timestral_live()
 
@@ -785,8 +1158,7 @@ class Experiment:
                             raise
                 return live.forecast(ctx)  # D8: recomputed at the pinned revision, separate E06 artifact
 
-        return run_forecasts(self.store, scope, config, lambda: Combined(), self.market(dataset_id),
-                             self.cutoffs(dataset_id, window), self.rc, self.rc["symbols"][dataset_id], self.log)
+        return self.run_forecasts(ds, window, config, stage, lambda: Combined())
 
     # ------------------------------------------------------------------ evaluate
     def evaluate(self) -> dict:
@@ -797,116 +1169,134 @@ class Experiment:
         selection = _check_sealed(_read_json(sel_path), str(sel_path))
         if selection["spec_sha256"] != self.spec_sha:
             raise ExperimentGuardError("selection.json belongs to a different spec")
-        commit = assert_committed_unchanged(self.repo_root, self.committed_selection, selection)
-        report_path = self.out / "report.json"
-        if report_path.exists():
-            return _check_sealed(_read_json(report_path), str(report_path))
+        commit, _ = assert_committed_unchanged(self.repo_root, self.committed_selection, selection)
+        done = self._verified_complete()
+        if done is not None:
+            return done
+        self._discard_unfinished_finalisation()
         if selection["status"] != "SELECTED":
-            report = self._write_report({"outcome": "INCONCLUSIVE", "reason": selection["status"]}, selection, commit)
-            return report
+            return self._finalise({"outcome": "INCONCLUSIVE", "reason": selection["status"]}, [], selection, commit)
         k = self.rc.kronos
         sel = selection["selected"]
         selected = kronos_config(sel["model"], sel["lookback"], k["primary_input_mode"])
+        self.preflight("evaluate", list(k["models"]))
         base = baseline_configs(self.rc)
         rw = base["random_walk"]
         ds, eth = self.rc["dataset_id"], self.rc["replication_dataset_id"]
-        primary_pop: dict[str, dict] = {}
-        # 1. primary providers, then freeze the primary population (before any secondary provider)
-        for w in EVAL_WINDOWS:
-            scope = f"{ds}/{w}"
-            self._run(scope, selected, ds, w)
-            self._run(scope, rw, ds, w)
-            primary_pop[w] = self._freeze_primary(scope, w, selected, rw, self.cutoffs(ds, w))
-        # 2. secondary providers
         secondary = [kronos_config(sel["model"], sel["lookback"], m) for m in k["secondary_input_modes"]]
         controlled = [kronos_config(m, int(k["controlled_lookback"]), k["primary_input_mode"]) for m in k["models"]]
         others = [base["momentum"], base["empirical_returns"], base["timestral"]]
-        order = sorted({c.config_id: c for c in secondary + controlled if c.config_id != selected.config_id}.values(),
+        extra = sorted({c.config_id: c for c in secondary + controlled if c.config_id != selected.config_id}.values(),
                        key=lambda c: (k["models"].index(c.model), c.lookback, c.input_mode))
+        # 1. primary providers, then freeze the primary population (before any secondary provider)
+        self._open_stage("evaluation_primary", [(ds, w, c) for w in EVAL_WINDOWS for c in (selected, rw)])
+        primary_pop = {}
         for w in EVAL_WINDOWS:
-            for cfg in order + others:
-                self._run(f"{ds}/{w}", cfg, ds, w)
-        self.factory_release()
+            self._run(ds, w, selected, "evaluation_primary")
+            self._run(ds, w, rw, "evaluation_primary")
+            primary_pop[w] = self._freeze(ds, w, selected, rw, "primary")
+        # 2. secondary providers
+        self._open_stage("evaluation_secondary", [(ds, w, c) for w in EVAL_WINDOWS for c in extra + others])
+        for w in EVAL_WINDOWS:
+            for cfg in extra + others:
+                self._run(ds, w, cfg, "evaluation_secondary")
+        self.factory.release()
         # 3. replication on ETHUSDT (primary providers only)
+        self._open_stage("replication", [(eth, w, c) for w in EVAL_WINDOWS for c in (selected, rw)])
         eth_pop = {}
         for w in EVAL_WINDOWS:
-            scope = f"{eth}/{w}"
-            self._run(scope, selected, eth, w)
-            self._run(scope, rw, eth, w)
-            eth_pop[w] = self._freeze_primary(scope, w, selected, rw, self.cutoffs(eth, w), name="replication")
-        self.factory_release()
-        # 4. scoring (targets joined only now)
-        results = self._score_all(selected, rw, controlled, secondary, others, primary_pop, eth_pop)
-        return self._write_report(results, selection, commit)
+            self._run(eth, w, selected, "replication")
+            self._run(eth, w, rw, "replication")
+            eth_pop[w] = self._freeze(eth, w, selected, rw, "replication")
+        self.factory.release()
+        # 4. scoring: targets joined only now
+        results, rows = self._score_all(selected, base, controlled, secondary, others, primary_pop, eth_pop)
+        return self._finalise(results, rows, selection, commit)
 
-    def _freeze_primary(self, scope: str, window: str, selected: Config, rw: Config, cutoffs: list, *,
-                        name: str = "primary") -> dict:
-        path = self.out / scope / f"{name}_population.json"
+    def _freeze(self, ds: str, window: str, selected: Config, rw: Config, name: str) -> dict:
+        path = self.out / "populations" / ds / window / f"{name}_population.json"
+        binding = {"spec_sha256": self.spec_sha, "dataset_id": ds, "window": window, "name": name,
+                   "selected": selected.config_id, "reference": rw.config_id}
         if path.exists():
-            return _check_sealed(_read_json(path), str(path))
-        sel_ok, sel_failed = valid_cutoffs_of(self.store, scope, selected, cutoffs)
-        rw_ok, rw_failed = valid_cutoffs_of(self.store, scope, rw, cutoffs)
+            pop = _check_sealed(_read_json(path), str(path))
+            if pop.get("binding") != binding:
+                raise ExperimentGuardError(f"{path}: population bound to {pop.get('binding')}, not to {binding}")
+            return pop
+        cutoffs = self.cutoffs(ds, window)
+        sel_ok, sel_failed = self.valid_cutoffs_of(ds, window, selected, cutoffs)
+        rw_ok, rw_failed = self.valid_cutoffs_of(ds, window, rw, cutoffs)
         population = sorted(set(sel_ok) & set(rw_ok))
-        pop = _sealed({"spec_sha256": self.spec_sha, "scope": scope, "window": window, "data_valid": len(cutoffs),
-                       "cutoffs": [c.isoformat() for c in population],
-                       "failures": {selected.config_id: [c.isoformat() for c in sel_failed],
-                                    rw.config_id: [c.isoformat() for c in rw_failed]},
-                       "frozen_utc": _now()})
+        pop = _sealed({"binding": binding, "data_valid": len(cutoffs), "cutoffs": [c.isoformat() for c in population],
+                       "failures": {selected.config_id: sel_failed, rw.config_id: rw_failed}, "frozen_utc": _now()})
         _write_json_new(path, pop)
-        self.log({"event": f"{name}_population", "scope": scope, "n": len(population)})
+        self.log({"event": f"{name}_population", "scope": f"{ds}/{window}", "n": len(population)})
         return pop
 
-    def _score_all(self, selected, rw, controlled, secondary, others, primary_pop, eth_pop) -> dict:
+    def _score_all(self, selected, base, controlled, secondary, others, primary_pop, eth_pop) -> tuple[dict, list]:
         rc = self.rc
         ds, eth = rc["dataset_id"], rc["replication_dataset_id"]
-        H, h0 = rc["horizons"], int(rc["primary_horizon"])
-        max_rate = float(rc["acceptance"]["failure_rate_max"])
-        integrity: list[str] = []
-        windows: dict[str, Any] = {}
-        prediction_rows: list[dict] = []
+        h0, max_rate = int(rc["primary_horizon"]), float(rc["acceptance"]["failure_rate_max"])
+        rw = base["random_walk"]
+        integrity, windows, rows = [], {}, []
+        keys = family_keys(rc, selected, base)
         for w in EVAL_WINDOWS:
-            scope = f"{ds}/{w}"
             pop = [pd.Timestamp(c) for c in primary_pop[w]["cutoffs"]]
-            fails = len(primary_pop[w]["failures"][selected.config_id])
-            if fails > np.floor(max_rate * primary_pop[w]["data_valid"]):
-                integrity.append(f"{w}: selected configuration failed on {fails} of {primary_pop[w]['data_valid']} cutoffs")
-            frame = self.market(ds).frame
-            k_sc = score(self.store, scope, selected, pop, frame, rc, with_samples=True)
-            rw_sc = score(self.store, scope, rw, pop, frame, rc)
+            fails = primary_pop[w]["failures"][selected.config_id]
+            if len(fails) > np.floor(max_rate * primary_pop[w]["data_valid"]):
+                integrity.append(f"{w}: selected configuration failed on {len(fails)} of {primary_pop[w]['data_valid']} cutoffs")
+            k_sc = self.score(ds, w, selected, pop, with_samples=True)
+            rw_sc = self.score(ds, w, rw, pop)
             primary = window_primary(k_sc.errors(h0), rw_sc.errors(h0), rc)
-            windows[w] = {"primary": primary, "secondary": self._secondary(scope, w, pop, selected, rw, controlled,
-                                                                          secondary, others, k_sc, rw_sc, frame),
-                          "diagnostics": _diagnostics(k_sc, rw_sc, rc)}
-            prediction_rows += _rows(w, selected, k_sc) + _rows(w, rw, rw_sc)
+            primary["exclusions"] = {"data_valid": primary_pop[w]["data_valid"], "primary_n": len(pop),
+                                     "failures": primary_pop[w]["failures"]}
+            secondary_out, sec_rows = self._secondary(ds, w, set(pop), pop, selected, base, controlled, secondary,
+                                                      others, k_sc, keys)
+            windows[w] = {"primary": primary, "secondary": secondary_out,
+                          "diagnostics": self._diagnostics(ds, k_sc, rw_sc)}
+            rows += _rows(ds, w, selected, k_sc, set(pop)) + _rows(ds, w, rw, rw_sc, set(pop)) + sec_rows
         outcome, reason = decide_outcome(windows["validation"]["primary"], windows["confirmation"]["primary"], rc,
                                          integrity=integrity)
         replication = {}
+        rep_rate = float(rc["replication"]["failure_rate_max"])
         for w in EVAL_WINDOWS:
             pop = [pd.Timestamp(c) for c in eth_pop[w]["cutoffs"]]
-            frame = self.market(eth).frame
-            k_sc = score(self.store, f"{eth}/{w}", selected, pop, frame, rc)
-            rw_sc = score(self.store, f"{eth}/{w}", rw, pop, frame, rc)
-            replication[w] = window_primary(k_sc.errors(h0), rw_sc.errors(h0), rc)
-        conf = replication["confirmation"]
-        replicated = (conf.get("skill") is not None and conf["skill"] > 0 and conf.get("dm")
-                      and conf["dm"]["p_value"] < float(rc["acceptance"]["alpha"]))
-        return {"outcome": outcome, "reason": reason, "windows": windows,
-                "replication_ETHUSDT": {"label": "REPLICATED" if replicated else "NOT_REPLICATED", "windows": replication},
-                "labels": _labels(windows, rc), "prediction_rows": prediction_rows}
+            k_sc = self.score(eth, w, selected, pop)
+            rw_sc = self.score(eth, w, rw, pop)
+            res = window_primary(k_sc.errors(h0), rw_sc.errors(h0), rc)
+            fails = eth_pop[w]["failures"][selected.config_id]
+            res["failures"] = fails
+            res["failure_rate_exceeded"] = len(fails) > np.floor(rep_rate * eth_pop[w]["data_valid"])
+            res["data_valid"] = eth_pop[w]["data_valid"]
+            replication[w] = res
+            rows += _rows(eth, w, selected, k_sc, set(pop)) + _rows(eth, w, rw, rw_sc, set(pop))
+        label, label_reason = replication_label(replication, rc)
+        return ({"outcome": outcome, "reason": reason, "windows": windows,
+                 "replication_ETHUSDT": {"label": label, "reason": label_reason, "windows": replication},
+                 "labels": _labels(windows, rc)}, rows)
 
-    def _secondary(self, scope, window, pop, selected, rw, controlled, secondary, others, k_sc, rw_sc, frame) -> dict:
+    def _secondary(self, ds, window, primary_set, pop, selected, base, controlled, secondary, others, k_sc, keys):
         rc = self.rc
         H, h0 = rc["horizons"], int(rc["primary_horizon"])
         max_fail = np.floor(float(rc["acceptance"]["failure_rate_max"]) * len(pop))
+        rw = base["random_walk"]
+        pops, rows, scored_cache = {}, [], {}
 
         def population(cfgs):
-            keep, invalid = list(pop), []
+            keep, invalid, excluded = list(pop), [], {}
             for cfg in cfgs:
-                ok, failed = valid_cutoffs_of(self.store, scope, cfg, pop)
+                ok, failed = self.valid_cutoffs_of(ds, window, cfg, pop)
+                excluded[cfg.config_id] = failed
                 if len(failed) > max_fail:
                     invalid.append(cfg.config_id)
-                keep = [c for c in keep if c in set(ok)]
-            return keep, invalid
+                okset = set(ok)
+                keep = [c for c in keep if c in okset]
+            return keep, invalid, excluded
+
+        def sc(cfg, keep):
+            key = (cfg.config_id, tuple(keep))
+            if key not in scored_cache:
+                scored_cache[key] = self.score(ds, window, cfg, keep)
+            return scored_cache[key]
 
         def dm(ref_loss, mod_loss, alternative):
             try:
@@ -915,90 +1305,161 @@ class Experiment:
             except fm.InsufficientSample as exc:
                 return {"status": f"INSUFFICIENT: {exc}", "p_value": 1.0}
 
-        fam: dict[str, dict] = {"S1": {}, "S2": {}, "S3": {}, "S4": {}}
-        pops: dict[str, Any] = {}
-        timestral = next(c for c in others if c.kind == "timestral")
-        for ref in [rw] + others:  # S1: selected vs baselines and Timestral, all horizons except the primary cell
-            keep, invalid = population([selected, ref])
-            pops[f"S1:{ref.config_id}"] = {"n": len(keep), "invalid": invalid}
+        fam = {"S1": {}, "S2": {}, "S3": {}, "S4": {}}
+        timestral = base["timestral"]
+        for ref in [rw, base["momentum"], base["empirical_returns"], timestral]:
+            keep, invalid, excluded = population([selected, ref])
+            pops[f"S1:{ref.config_id}"] = {"n": len(keep), "invalid": invalid, "excluded": excluded}
             if invalid:
                 continue
-            a = score(self.store, scope, selected, keep, frame, rc)
-            b = score(self.store, scope, ref, keep, frame, rc)
+            a, b = sc(selected, keep), sc(ref, keep)
             for h in H:
                 if ref is rw and h == h0:
                     continue
                 fam["S1"][f"{ref.config_id}@h{h}"] = {"skill": fm.mae_skill(a.errors(h), b.errors(h)),
                                                       "dm": dm(np.abs(b.errors(h)), np.abs(a.errors(h)), "greater")}
-        emp = next(c for c in others if c.kind == "empirical_returns")
-        keep, invalid = population([selected, emp])
-        pops["S2"] = {"n": len(keep), "invalid": invalid}
+        emp = base["empirical_returns"]
+        keep, invalid, excluded = population([selected, emp])
+        pops["S2"] = {"n": len(keep), "invalid": invalid, "excluded": excluded}
         if not invalid and keep:
-            a = score(self.store, scope, selected, keep, frame, rc)
-            b = score(self.store, scope, emp, keep, frame, rc)
+            a, b = sc(selected, keep), sc(emp, keep)
             for h in H:
                 la = fm.pinball_per_obs(a.quantile_return[h], a.actual_return[h], a.levels)
                 lb = fm.pinball_per_obs(b.quantile_return[h], b.actual_return[h], b.levels)
                 fam["S2"][f"pinball@h{h}"] = {"skill": 1 - la.mean() / lb.mean() if lb.mean() else None,
                                               "dm": dm(lb, la, "greater")}
         close_only = next((c for c in secondary if c.input_mode == "close_only"), None)
-        for cfg in [c for c in secondary if c is not close_only] + [selected]:  # S3: ablation at h0
+        for cfg in [c for c in secondary if c is not close_only] + [selected]:
             if close_only is None:
                 break
-            keep, invalid = population([cfg, close_only])
-            pops[f"S3:{cfg.config_id}"] = {"n": len(keep), "invalid": invalid}
+            keep, invalid, excluded = population([cfg, close_only])
+            pops[f"S3:{cfg.config_id}"] = {"n": len(keep), "invalid": invalid, "excluded": excluded}
             if invalid or not keep:
                 continue
-            a = score(self.store, scope, cfg, keep, frame, rc)
-            b = score(self.store, scope, close_only, keep, frame, rc)
+            a, b = sc(cfg, keep), sc(close_only, keep)
             fam["S3"][f"{cfg.input_mode}_vs_close_only@h{h0}"] = {
-                "skill": fm.mae_skill(a.errors(h0), b.errors(h0)), "dm": dm(np.abs(b.errors(h0)), np.abs(a.errors(h0)),
-                                                                            "two-sided")}
-        common_levels = (0.1, 0.5, 0.9)
-        for cfg in controlled:  # S4: controlled Kronos vs Timestral at the common lookback
-            keep, invalid = population([cfg, timestral])
-            pops[f"S4:{cfg.config_id}"] = {"n": len(keep), "invalid": invalid}
+                "skill": fm.mae_skill(a.errors(h0), b.errors(h0)),
+                "dm": dm(np.abs(b.errors(h0)), np.abs(a.errors(h0)), "two-sided")}
+        common = (0.1, 0.5, 0.9)
+        for cfg in controlled:
+            keep, invalid, excluded = population([cfg, timestral])
+            pops[f"S4:{cfg.config_id}"] = {"n": len(keep), "invalid": invalid, "excluded": excluded}
             if invalid or not keep:
                 continue
-            a = score(self.store, scope, cfg, keep, frame, rc)
-            b = score(self.store, scope, timestral, keep, frame, rc)
-            ia = [list(a.levels).index(q) for q in common_levels]
+            a, b = sc(cfg, keep), sc(timestral, keep)
+            ia = [list(a.levels).index(q) for q in common]
             for h in H:
                 fam["S4"][f"{cfg.model}_mae@h{h}"] = {"skill": fm.mae_skill(a.errors(h), b.errors(h)),
                                                       "dm": dm(np.abs(b.errors(h)), np.abs(a.errors(h)), "two-sided")}
-                la = fm.pinball_per_obs(a.quantile_return[h][:, ia], a.actual_return[h], common_levels)
-                lb = fm.pinball_per_obs(b.quantile_return[h], b.actual_return[h], common_levels)
+                la = fm.pinball_per_obs(a.quantile_return[h][:, ia], a.actual_return[h], common)
+                lb = fm.pinball_per_obs(b.quantile_return[h], b.actual_return[h], common)
                 fam["S4"][f"{cfg.model}_pinball@h{h}"] = {"skill": 1 - la.mean() / lb.mean() if lb.mean() else None,
                                                           "dm": dm(lb, la, "two-sided")}
-        for name, tests in fam.items():  # Holm within each family, in this window only
-            adjusted = fm.holm({k: v["dm"]["p_value"] for k, v in tests.items()})
-            for key, p in adjusted.items():
-                tests[key]["p_holm"] = p
+        families = {name: apply_holm(fam[name], keys[name]) for name in fam}
+        # predictions of every secondary provider on its valid primary cutoffs
+        for cfg in {c.config_id: c for c in secondary + controlled + others}.values():
+            if cfg.config_id == selected.config_id:
+                continue
+            ok, _ = self.valid_cutoffs_of(ds, window, cfg, pop)
+            rows += _rows(ds, window, cfg, sc(cfg, ok), primary_set)
         cov = {}
         if k_sc.quantile_return is not None:
             lv = list(k_sc.levels)
-            for lo, hi in ((0.10, 0.90), (0.05, 0.95)):
-                q = k_sc.quantile_return[h0]
-                cov[f"{lo:.2f}-{hi:.2f}"] = fm.coverage(q[:, lv.index(lo)], q[:, lv.index(hi)], k_sc.actual_return[h0])
-        return {"families": fam, "populations": pops, "coverage_h_primary": cov}
+            for h in H:
+                for lo, hi in ((0.10, 0.90), (0.05, 0.95)):
+                    q = k_sc.quantile_return[h]
+                    cov[f"h{h}:{lo:.2f}-{hi:.2f}"] = fm.coverage(q[:, lv.index(lo)], q[:, lv.index(hi)],
+                                                                 k_sc.actual_return[h])
+        emp_ok, _ = self.valid_cutoffs_of(ds, window, emp, pop)
+        return ({"families": families, "populations": pops, "coverage": cov,
+                 "empirical_baseline": self._empirical_probabilistic(ds, window, emp, emp_ok)}, rows)
 
-    def _write_report(self, results: dict, selection: dict, commit: str) -> dict:
-        rows = results.pop("prediction_rows", [])
-        if rows:
-            pred_path = self.out / "predictions.parquet"
-            if not pred_path.exists():
-                pd.DataFrame(rows).to_parquet(pred_path, index=False)
+    def _empirical_probabilistic(self, ds: str, window: str, emp: Config, cutoffs: list) -> dict:
+        """CRPS of the empirical baseline from its context returns and its up-frequency Brier (spec metrics)."""
+        rc, frame = self.rc, self.market(ds).frame
+        out = {}
+        if not cutoffs:
+            return out
+        sc = self.score(ds, window, emp, cutoffs)
+        for h in rc["horizons"]:
+            samples = [context_returns(frame, c, emp.lookback, h) for c in cutoffs]
+            width = min(len(s) for s in samples)
+            matrix = np.vstack([s[-width:] for s in samples])
+            up = (matrix > 0).mean(axis=1)
+            outcome = (sc.actual_return[h] > 0).astype(float)
+            out[f"h{h}"] = {"crps": float(np.mean(fm.crps_samples(matrix, sc.actual_return[h]))),
+                            "brier_up_context_frequency": fm.brier(up, outcome),
+                            "brier_up_constant_0.5": fm.brier(np.full(len(up), 0.5), outcome), "n": len(cutoffs)}
+        return out
+
+    def _diagnostics(self, ds: str, k_sc: Scored, rw_sc: Scored) -> dict:
+        rc = self.rc
+        out = {"per_horizon": {}}
+        for h in rc["horizons"]:
+            gap = k_sc.actual_return[h] - k_sc.trade_return[h]
+            entry = {"mae_return_kronos": fm.mae(k_sc.errors(h)) if k_sc.cutoffs else None,
+                     "mae_price_kronos": float(np.mean(np.abs(k_sc.errors(h)) * k_sc.anchors)) if k_sc.cutoffs else None,
+                     "rmse_return_kronos": fm.rmse(k_sc.errors(h)) if k_sc.cutoffs else None,
+                     "mae_return_rw": fm.mae(rw_sc.errors(h)) if rw_sc.cutoffs else None,
+                     "mae_price_rw": float(np.mean(np.abs(rw_sc.errors(h)) * rw_sc.anchors)) if rw_sc.cutoffs else None,
+                     "directional_vs_anchor": fm.directional_accuracy(k_sc.point_return[h], k_sc.actual_return[h]),
+                     "directional_vs_tradable": fm.directional_accuracy(k_sc.point_return[h], k_sc.trade_return[h]),
+                     "anchor_minus_tradable": {"mean": float(np.mean(gap)), "std": float(np.std(gap)),
+                                               "p05": float(np.quantile(gap, 0.05)), "p95": float(np.quantile(gap, 0.95))}
+                     if gap.size else None}
+            if k_sc.samples_return is not None and k_sc.cutoffs:
+                s = k_sc.samples_return[h]
+                up = (s > 0).mean(axis=1)
+                outcome = (k_sc.actual_return[h] > 0).astype(float)
+                entry.update({"crps_kronos": float(np.mean(fm.crps_samples(s, k_sc.actual_return[h]))),
+                              "pit_kronos": fm.pit_histogram(s, k_sc.actual_return[h]),
+                              "brier_up_kronos_empirical": fm.brier(up, outcome),
+                              "reliability_up_kronos": fm.reliability(up, outcome)})
+            out["per_horizon"][str(h)] = entry
+        geo = [d.get("path_bar_geometry_violation_rate") for d in k_sc.diagnostics
+               if d.get("path_bar_geometry_violation_rate") is not None]
+        out["ohlc_geometry_violation_rate_mean"] = float(np.mean(geo)) if geo else None
+        return out
+
+    # ------------------------------------------------------------------ finalisation (R58)
+    def _verified_complete(self) -> dict | None:
+        done_path = self.out / "COMPLETE.json"
+        if not done_path.exists():
+            return None
+        done = _check_sealed(_read_json(done_path), str(done_path))
+        manifest = _check_sealed(_read_json(self.out / "manifest.json"), "manifest.json")
+        if _sha_file(self.out / "manifest.json") != done["manifest_file_sha256"]:
+            raise ExperimentGuardError("manifest.json differs from the one sealed by COMPLETE.json")
+        for rel, digest in manifest["files"].items():
+            path = self.out / rel
+            if not path.is_file() or _sha_file(path) != digest:
+                raise ExperimentGuardError(f"completed run altered: {rel}")
+        return _check_sealed(_read_json(self.out / "report.json"), "report.json")
+
+    def _discard_unfinished_finalisation(self) -> None:
+        present = [n for n in FINAL_ARTIFACTS if (self.out / n).exists()]
+        present += [p.name for p in self.out.glob("*.tmp")]
+        if present:
+            for name in present:
+                (self.out / name).unlink()
+            self.log({"event": "finalisation_restart", "discarded": present})
+
+    def _finalise(self, results: dict, rows: list, selection: dict, commit: str) -> dict:
+        _write_parquet(self.out / "predictions.parquet", rows)
         report = _sealed({"schema_version": REPORT_SCHEMA, "experiment_id": self.spec.get("experiment_id"),
-                          "spec_sha256": self.spec_sha, "selection_sha256": selection["sha256"],
-                          "selection_commit": commit, "runner_commit": git_head(self.repo_root),
+                          "mode": self.mode, "spec_sha256": self.spec_sha, "selection_sha256": selection["sha256"],
+                          "selection_commit": commit, "executable_sha256": executable_digest()["sha256"],
+                          "predictions_sha256": _sha_file(self.out / "predictions.parquet"),
                           "created_utc": _now(), **_jsonable(results)})
         _write_json_new(self.out / "report.json", report)
         windows = report.get("windows") or {}
         extracts = {
             "metrics.json": {w: {"primary": d.get("primary"), "per_horizon": (d.get("diagnostics") or {}).get("per_horizon")}
                              for w, d in windows.items()},
-            "calibration.json": {w: {**{k: v for k, v in (d.get("diagnostics") or {}).items() if k != "per_horizon"},
-                                     "coverage_h_primary": (d.get("secondary") or {}).get("coverage_h_primary")}
+            "calibration.json": {w: {"coverage": (d.get("secondary") or {}).get("coverage"),
+                                     "empirical_baseline": (d.get("secondary") or {}).get("empirical_baseline"),
+                                     "ohlc_geometry_violation_rate_mean":
+                                         (d.get("diagnostics") or {}).get("ohlc_geometry_violation_rate_mean")}
                                  for w, d in windows.items()},
             "statistical_tests.json": {w: {"primary_dm": (d.get("primary") or {}).get("dm"),
                                            "primary_bounds": (d.get("primary") or {}).get("bounds"),
@@ -1006,46 +1467,46 @@ class Experiment:
                                            "populations": (d.get("secondary") or {}).get("populations")}
                                        for w, d in windows.items()},
         }
-        for name, body in extracts.items():  # views of report.json, sealed with the report digest
+        for name, body in extracts.items():
             _write_json_new(self.out / name, _sealed({"report_sha256": report["sha256"], "windows": body}))
-        files = sorted(p for p in self.out.rglob("*") if p.is_file() and p.name not in ("manifest.json", "run-log.jsonl"))
-        _write_json_new(self.out / "manifest.json", _sealed({
-            "spec_sha256": self.spec_sha, "files": {p.relative_to(self.out).as_posix(): _sha_file(p) for p in files}}))
-        self.log({"event": "report", "outcome": report.get("outcome")})
+        files = sorted(p for p in self.out.rglob("*") if p.is_file()
+                       and p.name not in ("manifest.json", "COMPLETE.json", "run-log.jsonl", "budget.json")
+                       and not p.name.endswith(".tmp"))
+        manifest = _sealed({"spec_sha256": self.spec_sha, "files": {p.relative_to(self.out).as_posix(): _sha_file(p)
+                                                                    for p in files}})
+        _write_json_new(self.out / "manifest.json", manifest)
+        _write_json_new(self.out / "COMPLETE.json", _sealed({"report_sha256": report["sha256"],
+                                                             "manifest_file_sha256": _sha_file(self.out / "manifest.json"),
+                                                             "completed_utc": _now()}))
+        self.log({"event": "report", "outcome": report.get("outcome"), "gpu": self.factory.gpu_snapshot()})
         return report
 
 
-def _rows(window: str, cfg: Config, sc: Scored) -> list[dict]:
+PREDICTION_LEVELS = (0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95)
+
+
+def _rows(ds: str, window: str, cfg: Config, sc: Scored, primary: set) -> list[dict]:
     out = []
     for i, c in enumerate(sc.cutoffs):
         for h, values in sc.point_return.items():
-            out.append({"window": window, "config_id": cfg.config_id, "cutoff": c, "horizon": h,
-                        "forecast_return": float(values[i]), "actual_return": float(sc.actual_return[h][i]),
-                        "tradable_return": float(sc.trade_return[h][i])})
+            row = {"dataset_id": ds, "window": window, "config_id": cfg.config_id, "kind": cfg.kind, "cutoff": c,
+                   "horizon": h, "anchor": float(sc.anchors[i]), "forecast_return": float(values[i]),
+                   "actual_return": float(sc.actual_return[h][i]), "tradable_return": float(sc.trade_return[h][i]),
+                   "in_primary_population": c in primary, "record_sha256": sc.digests[i]["record_sha256"],
+                   "samples_sha256": sc.digests[i]["samples_sha256"]}
+            for q in PREDICTION_LEVELS:
+                v = np.nan
+                if sc.quantile_return is not None and q in sc.levels:
+                    v = float(sc.quantile_return[h][i][list(sc.levels).index(q)])
+                row[f"q{q:.2f}_return"] = v
+            out.append(row)
     return out
 
 
-def _diagnostics(k_sc: Scored, rw_sc: Scored, rc: RunConfig) -> dict:
-    h0 = int(rc["primary_horizon"])
-    out = {"per_horizon": {}}
-    for h in rc["horizons"]:
-        out["per_horizon"][str(h)] = {
-            "mae_kronos": fm.mae(k_sc.errors(h)) if k_sc.cutoffs else None,
-            "rmse_kronos": fm.rmse(k_sc.errors(h)) if k_sc.cutoffs else None,
-            "mae_rw": fm.mae(rw_sc.errors(h)) if rw_sc.cutoffs else None,
-            "directional_vs_anchor": fm.directional_accuracy(k_sc.point_return[h], k_sc.actual_return[h]),
-            "directional_vs_tradable": fm.directional_accuracy(k_sc.point_return[h], k_sc.trade_return[h])}
-    if k_sc.samples_return is not None and k_sc.cutoffs:
-        s = k_sc.samples_return[h0]
-        out["crps_h_primary"] = float(np.mean(fm.crps_samples(s, k_sc.actual_return[h0])))
-        out["pit_h_primary"] = fm.pit_histogram(s, k_sc.actual_return[h0])
-        up = (s > 0).mean(axis=1)
-        out["brier_up_h_primary"] = fm.brier(up, (k_sc.actual_return[h0] > 0).astype(float))
-        out["reliability_up_h_primary"] = fm.reliability(up, (k_sc.actual_return[h0] > 0).astype(float))
-    geo = [d.get("path_bar_geometry_violation_rate") for d in k_sc.diagnostics
-           if d.get("path_bar_geometry_violation_rate") is not None]
-    out["ohlc_geometry_violation_rate_mean"] = float(np.mean(geo)) if geo else None
-    return out
+def _write_parquet(path: Path, rows: list[dict]) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    pd.DataFrame(rows).to_parquet(tmp, index=False)
+    os.replace(tmp, path)
 
 
 def _labels(windows: dict, rc: RunConfig) -> dict:
@@ -1055,13 +1516,13 @@ def _labels(windows: dict, rc: RunConfig) -> dict:
     support = {}
     for w, data in windows.items():
         sec = data["secondary"]
-        cov = sec["coverage_h_primary"]
+        c80, c90 = sec["coverage"].get(f"h{h0}:0.10-0.90"), sec["coverage"].get(f"h{h0}:0.05-0.95")
         pin = sec["families"]["S2"].get(f"pinball@h{h0}")
-        support[w] = bool(cov and lo80 <= cov["0.10-0.90"]["coverage"] <= hi80 and lo90 <= cov["0.05-0.95"]["coverage"] <= hi90
-                          and pin and pin["skill"] is not None and pin["skill"] > 0 and pin["p_holm"] < alpha)
+        support[w] = bool(c80 and c90 and lo80 <= c80["coverage"] <= hi80 and lo90 <= c90["coverage"] <= hi90
+                          and pin and pin.get("skill") is not None and pin["skill"] > 0 and pin["p_holm"] < alpha)
     h2 = "SUPPORTED" if all(support.values()) else "NOT_SUPPORTED" if not any(support.values()) else "MIXED"
     s3 = windows["confirmation"]["secondary"]["families"]["S3"].get(f"ohlcv_vs_close_only@h{h0}")
-    if s3 is None:
+    if s3 is None or s3.get("status") == "NOT_RUN":
         h3 = "NOT_RUN"
     elif s3["p_holm"] < alpha and s3["skill"] is not None:
         h3 = "OHLCV_BETTER" if s3["skill"] > 0 else "CLOSE_ONLY_BETTER"
@@ -1077,9 +1538,9 @@ def _jsonable(value: Any) -> Any:
         return [_jsonable(v) for v in value]
     if isinstance(value, (np.floating, float)):
         return None if not np.isfinite(value) else float(value)
-    if isinstance(value, (np.integer,)):
+    if isinstance(value, np.integer):
         return int(value)
-    if isinstance(value, (np.bool_,)):
+    if isinstance(value, np.bool_):
         return bool(value)
     if isinstance(value, pd.Timestamp):
         return value.isoformat()
@@ -1090,27 +1551,49 @@ def _jsonable(value: Any) -> Any:
 
 def status(spec_path: str | Path, output_dir: str | Path | None = None, repo_root: str | Path = ".") -> dict:
     """Read-only summary; works on a DRAFT spec and never reads market data."""
-    spec, sha = load_spec(spec_path, require_preregistered=False)
-    out = Path(output_dir) if output_dir is not None else Path(repo_root) / DEFAULT_OUTPUT
+    root = Path(repo_root)
+    spec, sha = load_spec(resolve_in_repo(root, spec_path), require_preregistered=False)
+    out = Path(output_dir) if output_dir is not None else root / DEFAULT_OUTPUT
     files = {name: (out / name).exists() for name in ("preregistration.json", "populations.json", "selection.json",
-                                                       "report.json", "manifest.json")}
+                                                       "report.json", "COMPLETE.json")}
     return {"experiment_id": spec.get("experiment_id"), "status": spec.get("status"), "spec_sha256": sha,
-            "output_dir": str(out), "artifacts": files,
-            "runnable": spec.get("status") == "PREREGISTERED"}
+            "executable_sha256": executable_digest()["sha256"], "register_present": (root / REGISTER_PATH).exists(),
+            "output_dir": str(out), "artifacts": files, "runnable": spec.get("status") == "PREREGISTERED"}
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="E06 Kronos zero-shot experiment runner")
-    parser.add_argument("phase", choices=("develop", "evaluate", "status"))
+    parser.add_argument("phase", choices=("status", "register", "develop", "evaluate", "authorize-budget"))
     parser.add_argument("--spec", required=True)
     parser.add_argument("--output-dir")
     parser.add_argument("--repo-root", default=".")
+    parser.add_argument("--approved-by", help="register: who approves the preregistration")
+    parser.add_argument("--stage", help="authorize-budget: paused stage")
+    parser.add_argument("--extra-hours", type=float, help="authorize-budget: extra provider hours")
+    parser.add_argument("--by", help="authorize-budget: who authorises")
+    parser.add_argument("--reason", help="authorize-budget: why")
     args = parser.parse_args(argv)
+    root = Path(args.repo_root)
     try:
         if args.phase == "status":
-            print(json.dumps(status(args.spec, args.output_dir, args.repo_root), indent=2))
+            print(json.dumps(status(args.spec, args.output_dir, root), indent=2))
             return 0
-        exp = Experiment(args.spec, repo_root=args.repo_root, output_dir=args.output_dir)
+        if args.phase == "register":
+            if not args.approved_by:
+                raise ExperimentGuardError("register needs --approved-by")
+            reg = build_register(args.spec, approved_by=args.approved_by, repo_root=root)
+            _write_json_new(root / REGISTER_PATH, reg)
+            print(json.dumps(reg, indent=2))
+            print(f"commit {REGISTER_PATH.as_posix()}: the commit is the approval", file=sys.stderr)
+            return 0
+        if args.phase == "authorize-budget":
+            spec, _ = load_spec(resolve_in_repo(root, args.spec))
+            out = Path(args.output_dir) if args.output_dir else root / DEFAULT_OUTPUT
+            budget = Budget(out / "budget.json", run_config(spec), lambda e: None)
+            budget.authorize(args.stage, float(args.extra_hours or 0), args.by or "", args.reason or "")
+            print(json.dumps(budget.state, indent=2))
+            return 0
+        exp = Experiment(args.spec, repo_root=root, output_dir=args.output_dir)
         result = exp.develop() if args.phase == "develop" else exp.evaluate()
         print(json.dumps({k: result.get(k) for k in ("status", "selected", "outcome", "reason", "sha256")}, indent=2))
         return 0

@@ -229,6 +229,41 @@ def load_kronos(model_key: str, *, device: str = "cpu", kronos_root: str | Path 
     return LoadedKronos(spec, predictor, device, elapsed, provenance)
 
 
+def gpu_snapshot() -> dict[str, Any] | None:
+    """nvidia-smi view of GPU memory and compute processes (None without nvidia-smi). Read-only."""
+    import shutil
+
+    if shutil.which("nvidia-smi") is None:
+        return None
+    try:
+        gpus = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,memory.used,driver_version",
+                               "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=20).stdout
+        procs = subprocess.run(["nvidia-smi", "--query-compute-apps=pid,process_name,used_memory",
+                                "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"error": str(exc)}
+    return {"gpus": [line.strip() for line in gpus.splitlines() if line.strip()],
+            "compute_processes": [line.strip() for line in procs.splitlines() if line.strip()]}
+
+
+def runtime_identity(device: str) -> dict[str, Any]:
+    """What must not change between the start and the resumption of a run (R57)."""
+    import numpy
+    import pandas
+    import torch
+
+    identity = {"python": sys.version.split()[0], "numpy": numpy.__version__, "pandas": pandas.__version__,
+                "torch": torch.__version__, "cuda": torch.version.cuda, "device": device,
+                "kronos_commit": KRONOS_COMMIT, "kronos_tree": KRONOS_TREE}
+    if str(device).startswith("cuda"):
+        if not torch.cuda.is_available():
+            raise KronosRuntimeError(f"device {device} requested but CUDA is not available")
+        index = torch.device(device).index or 0
+        identity["gpu"] = torch.cuda.get_device_name(index)
+        identity["cudnn"] = torch.backends.cudnn.version()
+    return identity
+
+
 def seed_everything(seed: int) -> None:
     """Seed every RNG Kronos sampling touches (torch CPU/CUDA, numpy, random)."""
 
@@ -247,5 +282,5 @@ def seed_everything(seed: int) -> None:
 __all__ = [
     "DEFAULT_HF_HOME", "DEFAULT_KRONOS_ROOT", "KRONOS_COMMIT", "KRONOS_REPO", "KRONOS_TREE", "MODELS", "WEIGHTS",
     "KronosRuntimeError", "LoadedKronos", "ModelSpec", "environment", "load_kronos", "seed_everything",
-    "sha256_file", "verify_checkout", "verify_weight_dir",
+    "gpu_snapshot", "runtime_identity", "sha256_file", "verify_checkout", "verify_weight_dir",
 ]
