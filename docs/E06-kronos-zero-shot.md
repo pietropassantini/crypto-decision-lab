@@ -1,6 +1,7 @@
 # E06 — Kronos Zero-Shot Forecasting
 
-**Stato:** specifica `config/experiments/E06-kronos-zero-shot-v1.json` in **DRAFT** — **WAITING_INDEPENDENT_REVIEW**.
+**Stato:** specifica `config/experiments/E06-kronos-zero-shot-v1.json` in **DRAFT** — **WAITING_INDEPENDENT_REVIEW**
+(revisione delta, dopo la prima revisione GPT-6.2 BLOCKED e la correzione di R56–R64, §12).
 Nessuna previsione è stata generata su dati reali di sviluppo, validazione o conferma.
 **Branch:** `feat/e06-kronos-zero-shot` · **Autore:** Claude Opus 5.5 · **Aggiornato:** 2026-11-27
 
@@ -22,11 +23,13 @@ INCONCLUSIVE ben motivati sono esiti validi.
 | CP-E06.2 | Contratto Forecast Provider | PASS, soggetto a revisione | `docs/E06-forecast-provider-contract.md` |
 | CP-E06.3 | Specifica | DRAFT con D1–D8 decise, **WAITING_INDEPENDENT_REVIEW** | specifica, questo documento |
 | PRE-ETH | Snapshot ETHUSDT | DONE | `reports/e06/pre-eth.json` |
-| CP-E06.4 | Runner | implementato, test sintetici verdi, soggetto a revisione | `src/crypto_decision_lab/kronos_experiment.py`, §8 |
+| CP-E06.4 | Runner | implementato; R56–R63 corretti; test sintetici verdi; in attesa di revisione delta | `src/crypto_decision_lab/kronos_experiment.py`, §8, §12 |
 | CP-E06.5 | Esecuzione storica | BLOCKED: revisione indipendente e preregistrazione | — |
 | CP-E06.6–8 | Protocollo prospettico, dashboard, revisione finale | TODO | — |
 
-Revisione indipendente obbligatoria prima della preregistrazione: `docs/REVIEWER-PROMPT-E06-PRE.md`.
+Revisione indipendente obbligatoria prima della preregistrazione:
+- prima revisione: `docs/REVIEW-INDEP-2026-11-27-gpt-6.2-E06-PRE.md`, esito BLOCKED;
+- revisione delta: `docs/REVIEWER-PROMPT-E06-PRE-R2.md`.
 
 ## 2. Decisioni del coordinatore
 
@@ -185,38 +188,46 @@ python -m crypto_decision_lab.kronos_experiment evaluate --spec config/experimen
 
 | Protezione | Comportamento |
 |---|---|
-| Stato della specifica | ogni fase tranne `status` rifiuta una specifica non PREREGISTERED **prima** di leggere dati o creare directory |
-| Digest | `preregistration.json` fissa sha256 LF della specifica e commit del runner; una specifica modificata dopo l'avvio è rifiutata |
-| Manifest | ogni dataset deve avere il `source_manifest_sha256` di `run_config`; `amount` reale obbligatorio |
-| Ordine delle fasi | `evaluate` richiede `selection.json` con lo stesso digest, committato in Git e senza modifiche locali; prima di questa verifica nessuna previsione di valutazione |
-| Popolazioni | `populations.json` prima delle previsioni; popolazione primaria congelata prima dei provider secondari (verificato dall'ordine degli eventi nel log) |
-| Target | uniti alle previsioni solo dopo che tutte le previsioni della fase sono scritte |
-| Ripresa | record scritti una sola volta; alla ripresa sono verificati e riusati. Un'interruzione simulata più la ripresa danno gli stessi campioni, al bit, di un run ininterrotto. Campioni senza record JSON (scrittura interrotta) vengono rimossi e rigenerati |
-| Integrità | un record manomesso ferma il run e non viene sovrascritto; `report.json` e `manifest.json` (sha256 di ogni artefatto) sono scritti una volta |
+| Ammissione (R56) | specifica PREREGISTERED **e** registro ufficiale `reports/e06/REGISTER.json` committato senza modifiche, con stesso `experiment_id`, `spec_path`, sha256 LF della specifica (byte letti una volta) ed `executable_sha256` del codice in esecuzione. Controllo fatto prima di leggere dati o creare cartelle |
+| Percorso dei test | `Experiment.fixture`: non raggiungibile dalla CLI; vuole una cartella di output esplicita e mercati marcati `fixture`. La produzione rifiuta i mercati `fixture` |
+| Ripresa (R57) | `preregistration.json` blocca sha256 della specifica, digest dei file eseguibili e identità del runtime (Python, NumPy, pandas, torch, CUDA, cuDNN, device, GPU, commit Kronos). Alla ripresa una differenza è rifiutata prima di nuove previsioni. Il commit di `selection.json` non cambia il digest eseguibile |
+| Legame dei record (R59) | buste scritte una volta, legate a dataset, finestra, configurazione, cutoff e richiesta. Al riuso e alla valutazione si verificano: legame, digest del record e dei campioni, campi della richiesta, identità attesa del provider (revisioni, sampling, modalità di input, sorgente di `amount`) e digest del contesto ricalcolato dai dati ammessi. Popolazioni congelate legate a specifica, dataset, finestra e configurazioni |
+| Pubblicazione (R58) | parquet atomico, poi report, estratti, manifest e infine `COMPLETE.json`. Un run è concluso solo con `COMPLETE.json`, e ogni lettura verifica tutto il manifest. Senza `COMPLETE.json` gli artefatti finali vengono scartati e ricostruiti dai record |
+| Preflight e budget (R61) | prima di ogni previsione: pesi e checkout Kronos, `timestral` importabile, pin dell'archivio, controllo di ricalcolo Timestral (prima dello sviluppo), GPU. `budget.json` accumula il tempo per fase; oltre 1,5 × stima + 600 s, o oltre 72 h in totale, il run va in pausa e riparte solo con `authorize-budget` del coordinatore. Cache CUDA svuotata a ogni configurazione, frazione di memoria 0,75 |
+| Ordine delle fasi | `evaluate` richiede `selection.json` committato e invariato; popolazione primaria congelata prima dei provider secondari; target uniti solo alla fine |
+| Integrità | un record o un artefatto alterato ferma il run e non viene sovrascritto. I campioni senza busta (scrittura interrotta) vengono rimossi e rigenerati con lo stesso seed |
 | CP08 | dati solo da `load_research_market`; output dentro `data/forward` rifiutato |
-| GPU | un modello alla volta, cache svuotata, frazione di memoria 0,75 |
 
 **Artefatti** (in `data/experiments/E06-kronos-zero-shot-v1`, ignorata da Git):
-- `preregistration.json`, `populations.json`, `selection.json`, `timestral_check.json`;
+- `preregistration.json`, `populations.json`, `timestral_check.json`, `budget.json`;
 - `forecasts/<dataset>/<finestra>/<config>/<cutoff>.json|.npy`;
-- `primary_population.json` e `replication_population.json`;
-- `predictions.parquet`, `report.json`, `metrics.json`, `calibration.json`, `statistical_tests.json`,
-  `manifest.json`, `run-log.jsonl`.
+- `development_predictions.parquet`, `selection.json`;
+- `populations/<dataset>/<finestra>/primary_population.json` e `replication_population.json`;
+- `predictions.parquet`, `report.json`, `metrics.json`, `calibration.json`, `statistical_tests.json`, `manifest.json`,
+  `COMPLETE.json`, `run-log.jsonl`.
 
-`metrics.json`, `calibration.json` e `statistical_tests.json` sono estratti di `report.json`, ciascuno con il
-digest del report. Il benchmark del runtime è in `reports/e06/runtime_benchmark-*.json` (CP-E06.1).
+`predictions.parquet` (R60) ha una riga per dataset × finestra × configurazione × cutoff × orizzonte, per **tutti** i
+provider e anche per ETH. Contiene: ancora, rendimento previsto (mediana o punto), i 7 quantili (NaN dove il provider
+ne ha meno), rendimento rispetto all'ancora e negoziabile, flag della popolazione primaria, `record_sha256` e
+`samples_sha256`. Il benchmark del runtime è in `reports/e06/runtime_benchmark-*.json`.
+
+**Preregistrazione da parte del coordinatore:**
+1. porta `status` a `PREREGISTERED`;
+2. sul commit finale del runner esegue
+   `python -m crypto_decision_lab.kronos_experiment register --spec config/experiments/E06-kronos-zero-shot-v1.json --approved-by <nome>`;
+3. committa `reports/e06/REGISTER.json` insieme alla specifica: quel commit è l'approvazione.
 
 ## 9. Test
 
 | File | Contenuto | Esito |
 |---|---|---|
 | `tests/test_forecast_metrics.py` | t di Student e beta incompleta (contro scipy), normale inversa, MAE e skill con denominatore nullo, pinball, CRPS, coverage, Brier, PIT, HAC (lag 0, autocorrelazione), DM (miglioramento, direzione, varianza nulla o costante, campione insufficiente, serie autocorrelate, errore di primo tipo vicino al nominale), bootstrap (riproducibilità, blocchi, limiti, indefinito), Holm, MDE | 22 passed |
-| `tests/test_kronos_experiment.py` | guardie (DRAFT, specifica reale, forward, selezione non committata o modificata, specifica cambiata, manifest), validità ed embargo, seed, regola di parità indipendente dall'ordine, esiti, finestre degeneri, coerenza `run_config`/prosa, conteggi reali dai soli timestamp, protocollo completo sintetico, ripresa, record corrotto, file orfani, fallimenti primari e secondari, rerun senza ricalcolo | 26 passed |
+| `tests/test_kronos_experiment.py` | guardie (DRAFT, registro assente, non committato, diverso per specifica, esperimento o codice, lettura unica, fixture), ripresa con codice o runtime cambiati, ordine delle fasi, popolazioni ed embargo, seed, regola di parità, esiti, coerenza `run_config`/prosa, protocollo completo sintetico, ripresa al bit, record corrotto, file orfani, record scambiati tra candidati o spostati, digest di contesto, popolazione spostata, caduta dopo il report, parquet parziale, run concluso alterato, copertura di `predictions.parquet` e delle diagnostiche, replica ETH insufficiente o fallita, Holm a famiglia fissa, fallimenti primari e secondari, preflight, dipendenza mancante, pausa di budget e autorizzazione, tetto totale | 49 passed |
 | Suite completa | regressione | §10 |
 
 ## 10. Regressione
 
-`python -m pytest -q -p no:cacheprovider -rs`: **744 passed, 3 skipped (core, Windows, Python 3.14.0, 900 s; i 3 skipped sono i test col modello reale, verdi nel venv kronos: 39 passed, 1 skipped per scipy assente)**. Nessuna regressione.
+`python -m pytest -q -p no:cacheprovider -rs` dopo R56–R64: **768 passed, 3 skipped (core, Windows, Python 3.14.0, 1734 s; i 3 skipped girano nel venv kronos: 39 passed, 1 skipped per scipy assente)**. Prima delle correzioni: 744 passed, 3 skipped. Nessuna regressione.
 
 ## 11. Per la preregistrazione
 
@@ -224,3 +235,23 @@ digest del report. Il benchmark del runtime è in `reports/e06/runtime_benchmark
 2. Il coordinatore porta `status` a `PREREGISTERED`, registra sha256 (LF) della specifica e commit del runner nella
    riga E06 del backlog.
 3. Su Sirio: venv con `timestral` alla revisione bloccata e PyTorch CUDA (già presente in `~/e06-bench`).
+
+## 12. Revisione GPT-6.2 (2026-11-27): rilievi e correzioni
+
+La prima revisione (`docs/REVIEW-INDEP-2026-11-27-gpt-6.2-E06-PRE.md`, esito BLOCKED) era solo statica: il revisore
+non ha potuto clonare il repository. Tutti i rilievi sono stati verificati sul codice e risultano fondati.
+
+| Rilievo | Gravità | Correzione | Prova |
+|---|---|---|---|
+| R56 ammissione non legata all'approvazione | HIGH | registro ufficiale committato e verificato (§8); byte della specifica letti una volta; percorso fixture separato. Trovato e corretto anche un difetto collegato: il percorso relativo della specifica era risolto rispetto alla cartella corrente invece che a `--repo-root` | `test_preregistered_status_without_the_official_register_is_refused`, `test_committed_register_must_match_spec_and_code`, `test_register_for_another_experiment_is_refused`, `test_spec_bytes_are_read_once`, `test_fixture_mode_accepts_only_fixture_markets_and_explicit_output` |
+| R57 ripresa con codice o runtime diversi | HIGH | blocco di digest eseguibile e identità del runtime in `preregistration.json` | `test_resumption_with_changed_code_or_runtime_is_refused`, `test_committing_the_selection_does_not_change_the_executable_lock` |
+| R58 report pubblicato prima della finalizzazione | HIGH | pubblicazione ordinata con `COMPLETE.json` per ultimo; verifica del manifest; ricostruzione dai record | `test_crash_after_the_report_is_recovered_not_reported_as_complete`, `test_partial_predictions_parquet_is_never_reused`, `test_altered_completed_run_is_refused` |
+| R59 integrità del record ≠ identità della richiesta | HIGH | buste legate alla richiesta e all'identità del provider; digest del contesto; popolazioni legate | `test_swapped_records_between_candidates_are_refused`, `test_record_moved_to_another_cutoff_or_failure_moved_is_refused`, `test_record_whose_context_digest_does_not_match_the_data_is_refused`, `test_tampered_or_moved_primary_population_is_refused` |
+| R60 output incompleti | MEDIUM | `predictions.parquet` completo; diagnostiche per ogni orizzonte; CRPS e Brier della baseline empirica (frequenza nel contesto e 0,5); esclusioni primarie nel report | `test_predictions_cover_every_provider_dataset_and_horizon` |
+| R61 budget e preflight | MEDIUM | preflight prima delle previsioni (anche il controllo Timestral); `budget.json` con pausa e `authorize-budget`; snapshot GPU nel log; cache svuotata a ogni configurazione | `test_preflight_runs_before_any_forecast_and_cache_is_emptied_per_configuration`, `test_missing_dependency_stops_before_forecasting`, `test_budget_pause_and_coordinator_authorisation`, `test_total_cap_pauses_the_run` |
+| R62 replica ETH senza minimi | MEDIUM | minimi 200/300 e soglia dell'1% anche per ETH; etichette INCONCLUSIVE e INVALID_SECONDARY | `test_replication_with_too_few_cutoffs_is_inconclusive`, `test_replication_failures_make_it_invalid_secondary` |
+| R63 Holm su famiglie ridotte | MEDIUM | famiglie a dimensione fissa; un test mancante vale p = 1 ed è riportato come NOT_RUN | `test_holm_keeps_the_preregistered_family_size`, `test_invalid_secondary_provider_keeps_family_size_and_primary` |
+| R64 capacità multivariata | LOW | regola speculare a quantili e campioni | `tests/test_forecast_provider.py::test_multivariate_capability_must_match_the_output` (fallisce senza la correzione) |
+
+Restano da verificare in modo indipendente, con un clone eseguibile, le prove rimaste NOT_RUN nella prima revisione:
+suite, equivalenza dei percorsi sul modello reale, snapshot ETH, comportamento CUDA con il tetto di memoria.

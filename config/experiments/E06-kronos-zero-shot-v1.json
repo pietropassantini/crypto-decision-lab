@@ -241,7 +241,7 @@
     "primary_test": "H0: E[d] <= 0 (MAE skill <= 0) against H1: E[d] > 0 (skill > 0), with d_T = |e_rw(T)| - |e_kronos(T)| on the primary population. One-sided Diebold-Mariano test, Newey-West HAC variance (Bartlett kernel, lag floor(4 * (n/100)^(2/9)): 4 for n = 245, 5 for n = 356), Harvey-Leybourne-Newbold correction with horizon_steps = 1 (daily cutoffs, no target overlap), Student t with n - 1 degrees of freedom. The test is for an improvement ABOVE ZERO; the practical threshold delta = 0.02 is applied to the POINT ESTIMATE of the skill, never inside the test.",
     "confidence_intervals": "Stationary bootstrap (Politis-Romano) of the paired cutoff sequence, expected block length 7 cutoffs, B = 10000, seed 20261127, percentile method. For every window the report gives the one-sided 95% LOWER bound (5th percentile) and the one-sided 95% UPPER bound (95th percentile) of the skill; together they are a two-sided 90% interval.",
     "alpha": 0.05,
-    "multiplicity": "The primary hypothesis is a single test per window (one frozen configuration, one horizon, one baseline, one metric): no correction. Secondary families are corrected with Holm-Bonferroni SEPARATELY IN EACH WINDOW: validation and confirmation are never pooled; each family has its own m tests and adjusted p-values per window. Families: S1 = Kronos selected vs {random_walk, momentum, empirical_returns, timestral} x horizons {1, 4, 8, 24} minus the primary cell (15 tests, one-sided); S2 = H2, pinball vs empirical_returns at 4 horizons (4, one-sided); S3 = H3, ohlcv vs close_only and ohlc vs close_only at h = 24 (2, two-sided); S4 = D5 controlled, Kronos mini/small/base at L = 168 vs Timestral, MAE and pinball at 4 horizons (24, two-sided). Development is used for selection only and gets no test.",
+    "multiplicity": "The primary hypothesis is a single test per window (one frozen configuration, one horizon, one baseline, one metric): no correction. Secondary families are corrected with Holm-Bonferroni SEPARATELY IN EACH WINDOW: validation and confirmation are never pooled; each family has its own m tests and adjusted p-values per window. Families: S1 = Kronos selected vs {random_walk, momentum, empirical_returns, timestral} x horizons {1, 4, 8, 24} minus the primary cell (15 tests, one-sided); S2 = H2, pinball vs empirical_returns at 4 horizons (4, one-sided); S3 = H3, ohlcv vs close_only and ohlc vs close_only at h = 24 (2, two-sided); S4 = D5 controlled, Kronos mini/small/base at L = 168 vs Timestral, MAE and pinball at 4 horizons (24, two-sided). Development is used for selection only and gets no test. Family sizes are FIXED (S1 15, S2 4, S3 2, S4 24): a test that cannot run (provider INVALID_SECONDARY or insufficient sample) is reported as NOT_RUN and counts as p = 1 in the Holm correction of its family (R63).",
     "minimum_detectable_effect": "After selection and before validation, the runner estimates from DEVELOPMENT only the standard deviation and HAC variance of d_T for the selected configuration and reports the minimum skill detectable with power 0.8 at the validation and confirmation sample sizes. Reported in selection.json; it does not change any criterion.",
     "minimum_sample": {
       "development": 200,
@@ -282,7 +282,7 @@
     "secondary_labels": {
       "H2": "Per window, with Holm within S2 for that window: the window supports H2 when 80% coverage at h = 24 is in [0.75, 0.85], 90% coverage in [0.85, 0.95] and the pinball skill against empirical_returns at h = 24 is > 0 with Holm-adjusted p < 0.05. SUPPORTED if validation and confirmation both support it, NOT_SUPPORTED if neither does, otherwise MIXED",
       "H3": "OHLCV_BETTER / CLOSE_ONLY_BETTER / NO_DIFFERENCE from the two-sided test at h = 24 with Holm within S3 for the confirmation window; the validation result is reported with its own Holm adjustment",
-      "replication_ETHUSDT": "REPLICATED if the frozen configuration, run on ETHUSDT on the same validation and confirmation windows, has skill_conf > 0 with one-sided p < 0.05; NOT_REPLICATED otherwise; NOT_RUN if PRE-ETH fails. Never changes the BTCUSDT outcome."
+      "replication_ETHUSDT": "Same frozen configuration on ETHUSDT, same windows and rules. INVALID_SECONDARY if the selected configuration fails on more than 1% of the data_valid cutoffs of a replication window; INCONCLUSIVE if validation has fewer than 200 or confirmation fewer than 300 cutoffs in the replication population, or the skill is undefined; REPLICATED if the confirmation skill is > 0 with one-sided p < 0.05; NOT_REPLICATED otherwise; NOT_RUN if PRE-ETH failed. Never changes the BTCUSDT outcome (R62)."
     },
     "reported_for_every_window": [
       "skill point estimate",
@@ -319,24 +319,25 @@
       "exploratory_retrospective": "1087 cutoffs: 0.3 h to 18.9 h, only after everything else"
     },
     "timestral_cpu": "about 0.4 s per window on CPU (deterministic, synthetic check 2026-11-27): 41 recomputed + 10 check windows, under 1 minute",
-    "caps": "72 GPU hours for the preregistered stages, 20 for the exploratory one. A stage taking more than 1.5 x its estimate is paused and reported; the protocol is not changed to save time.",
+    "caps": "72 GPU hours for the preregistered stages, 20 for the exploratory one. Enforced by budget.json (provider time per stage: development, evaluation_primary, evaluation_secondary, replication; estimates from run_config.budget). A stage above 1.5 x its estimate + 600 s, or the total above 72 hours, pauses the run (BudgetPause); only the coordinator lifts the pause with authorize-budget, which records who, why and how much. The protocol is never changed to save time.",
     "co_tenancy": "Allocated VRAM stays under 3.7 GB, but the PyTorch cache reserves up to 11.7 GB across configurations: the runner empties the CUDA cache between configurations and caps the process at 75% of the GPU memory. The agent never stops the LLM server on Sirio: if it runs, the operator decides whether to stop or limit it, and the run log records gpu_before and gpu_after.",
     "isolation": "runs in /home/sirio/e06-bench or an equivalent dedicated directory, never in the production checkout; no effect on the forward collection timers or on E05-P1"
   },
   "prerequisites_before_preregistration": [
     "PRE-ETH (MANDATORY): DONE 2026-11-27, see inputs.replication_dataset and reports/e06/pre-eth.json",
-    "PRE-RUNNER: CP-E06.4 runner committed with synthetic tests; its commit recorded at preregistration",
-    "PRE-REVIEW (MANDATORY): independent review of this DRAFT, the runner and the contract (docs/REVIEWER-PROMPT-E06-PRE.md); blocking findings resolved",
-    "PRE-STATUS: the coordinator sets status PREREGISTERED and records sha256 (LF) and runner commit in the backlog"
+    "PRE-RUNNER: CP-E06.4 runner committed with synthetic tests",
+    "PRE-REVIEW (MANDATORY): independent review of the DRAFT, the runner and the contract; first review GPT-6.2 BLOCKED (R56-R64), corrections done, delta review with an executable clone required; blocking findings resolved",
+    "PRE-ENV: package timestral installed in the Sirio run venv (preflight refuses otherwise)",
+    "PRE-STATUS: the coordinator sets status PREREGISTERED, then runs `python -m crypto_decision_lab.kronos_experiment register --spec config/experiments/E06-kronos-zero-shot-v1.json --approved-by <name>` on the final runner commit and commits reports/e06/REGISTER.json together with the spec; the commit is the approval. The backlog row records the spec sha256 and the register commit."
   ],
   "checkpoints": [
     {
       "id": "CP-E06.5.0",
-      "check": "Spec status PREREGISTERED and sha256 (LF) equal to the backlog row; BTCUSDT and ETHUSDT manifests, Kronos pins and Timestral revision verified by the runner before any forecast; populations.json written before forecasts."
+      "check": "Official register committed and matching spec sha256 (LF) and executable digest; spec PREREGISTERED; BTCUSDT and ETHUSDT manifests, Kronos pins, Timestral revision and dependencies verified by the preflight before any forecast; populations.json written before forecasts."
     },
     {
       "id": "CP-E06.5.1",
-      "check": "Timestral recompute check on 10 pinned 2021 windows (relative 1e-5) and the 41 recomputed windows written to reports/e06 artifacts; archive untouched (digests before and after)."
+      "check": "Timestral recompute check on 10 pinned 2021 windows (relative 1e-5) written to timestral_check.json at the preflight of develop, before any development forecast; archive untouched."
     },
     {
       "id": "CP-E06.5.2",
@@ -364,18 +365,19 @@
     "The first development contexts (cutoffs up to 2024-07-22) contain input bars from before the declared pretraining cutoff; targets never do."
   ],
   "artifacts": [
-    "preregistration.json",
+    "preregistration.json (spec, executable and runtime lock)",
     "populations.json",
-    "selection.json (copied to reports/e06/selection.json and committed)",
     "timestral_check.json",
-    "forecasts/<dataset>/<window>/<config>/<cutoff>.json + .npy (write-once records, samples verified by samples_sha256)",
-    "primary_population.json and replication_population.json per evaluation window",
-    "predictions.parquet (one row per window x config x cutoff x horizon: forecast, anchor and tradable returns)",
+    "forecasts/<dataset>/<window>/<config>/<cutoff>.json + .npy (bound write-once envelopes, samples verified by samples_sha256)",
+    "development_predictions.parquet and selection.json (copied to reports/e06/selection.json and committed)",
+    "populations/<dataset>/<window>/primary_population.json and replication_population.json (bound, sealed)",
+    "predictions.parquet: one row per dataset x window x provider configuration x cutoff x horizon with anchor, forecast return (median or point), the 7 quantile returns (NaN where the provider has fewer levels), actual and tradable returns, primary-population flag, record_sha256 and samples_sha256",
     "report.json",
-    "metrics.json, calibration.json, statistical_tests.json (extracts of report.json, sealed with its digest)",
-    "runtime_benchmark: reports/e06/runtime_benchmark-*.json (CP-E06.1)",
-    "manifest.json (sha256 of every artifact)",
-    "run-log.jsonl"
+    "metrics.json, calibration.json, statistical_tests.json (extracts sealed with the report digest)",
+    "manifest.json (sha256 of every artifact) and COMPLETE.json (written last)",
+    "budget.json (mutable provider-time ledger)",
+    "run-log.jsonl (structured log incl. GPU snapshots)",
+    "runtime benchmark: reports/e06/runtime_benchmark-*.json (CP-E06.1)"
   ],
   "command": "python -m crypto_decision_lab.kronos_experiment develop --spec config/experiments/E06-kronos-zero-shot-v1.json; commit selection.json; python -m crypto_decision_lab.kronos_experiment evaluate --spec config/experiments/E06-kronos-zero-shot-v1.json",
   "prompt": "Lavora esclusivamente sull'esperimento E06 del repository Crypto Decision Lab. Leggi Crypto_Decision_Lab_PRD.md, docs/E06-kronos-zero-shot.md e questa specifica; verifica che lo sha256 (fine riga LF) coincida con quello registrato nella riga E06 del backlog e che status sia PREREGISTERED. Esegui CP-E06.5.0 e CP-E06.5.1, poi la fase develop sul solo sviluppo, committa selection.json, poi la fase evaluate una sola volta. Non modificare specifica, finestre, metriche, soglie o configurazioni dopo aver visto un risultato; non leggere BTCUSDT-1h-forward-v1; non toccare E05, E05-P1 o il checkout di produzione su Sirio. Riporta per ogni checkpoint comando, atteso, osservato ed evidenza.",
@@ -423,14 +425,19 @@
   },
   "runner": {
     "module": "crypto_decision_lab.kronos_experiment",
-    "output_dir": "data/experiments/E06-kronos-zero-shot-v1 (ignored by Git); selection.json is copied to reports/e06/selection.json and committed before evaluate",
-    "guards": [
-      "refuses every phase unless status == PREREGISTERED, before reading any data",
-      "preregistration.json pins the spec sha256 (LF) and the runner commit; every later phase refuses a different spec",
-      "evaluate refuses unless selection.json exists, matches the spec digest and is committed in Git without local changes",
-      "write-once records: an existing record is verified and reused (resume), never overwritten; a corrupted record stops the run",
-      "targets are joined only after every forecast of the phase has been written"
+    "commands": [
+      "status",
+      "register --approved-by NAME (coordinator)",
+      "develop",
+      "evaluate",
+      "authorize-budget --stage S --extra-hours H --by NAME --reason TEXT (coordinator)"
     ],
+    "output_dir": "data/experiments/E06-kronos-zero-shot-v1 (ignored by Git); selection.json is copied to reports/e06/selection.json and committed before evaluate",
+    "admission_R56": "A production run needs status PREREGISTERED AND the official register reports/e06/REGISTER.json, committed without local changes, with schema cdl.e06.register.v1, the same experiment_id, spec_path, spec_sha256 (LF, computed from the same bytes the JSON is parsed from) and executable_sha256 (LF digest of the runner's executable source files). Nothing is read and no directory is created before this check. The synthetic test path (Experiment.fixture) is not reachable from the CLI, requires an explicit non-production output directory and refuses markets not flagged 'fixture'; a production run refuses fixture markets.",
+    "resumption_lock_R57": "preregistration.json locks spec sha256, the executable file digests and the runtime identity (Python, NumPy, pandas, torch, CUDA, cuDNN, device, GPU name, Kronos commit and tree) at the first start; every later start compares them and refuses before forecasting if anything differs. Committing selection.json changes HEAD but not the executable digest.",
+    "record_binding_R59": "Every forecast or failure is stored as a write-once envelope (cdl.e06.stored.v1) bound to dataset, window, config_id, kind, model, input_mode, cutoff, symbol, lookback, horizon, seed and quantile levels, sealed with its sha256. Reuse and scoring check the binding, the record digest, the samples digest, the request fields, the expected provider identity (provider, model and tokenizer revisions, Kronos commit, sampling parameters, input mode, amount source; Timestral revision and mode) and recompute the context digest from the admitted data. Frozen populations are bound to spec, dataset, window and configurations.",
+    "finalisation_R58": "predictions.parquet (temporary file + rename), report.json, metrics.json, calibration.json, statistical_tests.json, manifest.json and finally COMPLETE.json (sealing the report digest and the manifest file digest). A run is complete only with COMPLETE.json; then every manifest entry is verified on each read and an altered artifact is refused. Without COMPLETE.json the final artifacts are discarded and rebuilt from the verified records.",
+    "preflight_R61": "Before any forecast of a phase: Kronos checkout and weights of every model verified offline, package timestral importable, Timestral archive pins verified, Timestral recompute check (timestral_check.json, before development), GPU snapshot logged. The CUDA cache is emptied after every configuration and the process is capped at 75% of the GPU memory.",
     "gpu": {
       "empty_cache_between_configurations": true,
       "per_process_memory_fraction": 0.75
@@ -543,6 +550,45 @@
     "power": {
       "alpha": 0.05,
       "power": 0.8
+    },
+    "budget": {
+      "source": "reports/e06/runtime_benchmark-sirio-cuda-s128.json (median seconds per forecast, S=128, 24 steps)",
+      "seconds_per_forecast": {
+        "mini-L128": 0.9,
+        "mini-L168": 1.132,
+        "mini-L256": 1.75,
+        "mini-L512": 3.648,
+        "small-L128": 4.299,
+        "small-L168": 5.417,
+        "small-L256": 8.481,
+        "small-L512": 16.849,
+        "base-L128": 16.125,
+        "base-L168": 20.559,
+        "base-L256": 31.734,
+        "base-L512": 62.644
+      },
+      "timestral_seconds_per_forecast": 0.4,
+      "cap_hours": 72,
+      "pause_factor": 1.5,
+      "min_stage_allowance_s": 600,
+      "rule": "provider time per stage is accumulated in budget.json; a stage above pause_factor x estimate + min_stage_allowance_s + authorised extra time, or the total above cap_hours (+ authorised extra), pauses the run; only `kronos_experiment authorize-budget --stage --extra-hours --by --reason` (coordinator) lifts the pause; the protocol is never changed to save time"
+    },
+    "replication": {
+      "minimum_sample": {
+        "validation": 200,
+        "confirmation": 300
+      },
+      "failure_rate_max": 0.01
     }
-  }
+  },
+  "review_history": [
+    {
+      "review": "docs/REVIEW-INDEP-2026-11-27-gpt-6.2-E06-PRE.md",
+      "reviewer": "GPT-6.2",
+      "base": "f6effaa",
+      "verdict": "BLOCKED",
+      "findings": "R56-R59 HIGH, R60-R63 MEDIUM, R64 LOW",
+      "resolution": "all addressed on 2026-11-27 (see E06-HANDOFF.yaml and docs/E06-kronos-zero-shot.md §12); a delta review with an executable clone is required"
+    }
+  ]
 }
